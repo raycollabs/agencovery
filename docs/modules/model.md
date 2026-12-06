@@ -22,7 +22,7 @@ Status: wave 0 contract. The tag `agc-contract-v0` is not set.
    A body has at most 64 levels. The body that the caller gives is level 1. The note wrapper and the event envelope do not count.
    Level 65 gives BAD_ARGUMENT before any change. This equals plan 2.17 item 9.
    Keys sort by code point. The text is not normalized.
-   Text escapes follow JSON: `\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t`, and `\u00xx` with lowercase hex for the other characters below U+0020. Other characters are raw UTF-8.
+   Text escapes follow JSON: `\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t`, and `\u00xx` with lowercase hex for the other characters below U+0020. Other characters are raw UTF-8. Source for the JSON escapes: https://www.rfc-editor.org/rfc/rfc8259.txt. The lowercase hex rule is a choice of this project.
 2. The hash chain starts with the digest of the run ID.
 3. A state change outside the transition table raises ILLEGAL_TRANSITION.
 4. A durable store never falls back to another store. A failed health check raises STORE_UNAVAILABLE.

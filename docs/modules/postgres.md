@@ -49,7 +49,7 @@ Status: wave 1. The code implements the frozen `RunStore` port. The behavior equ
 4. A wrong tenant finds no row. The code is RUN_NOT_FOUND with the run ID only.
 5. `claim` and `sweep` use `FOR UPDATE SKIP LOCKED`. Two workers never take the same run.
 6. A write that names a payload digest locks the payload row with `FOR SHARE`. `purge_payloads` locks the candidate rows with `FOR UPDATE`, then reads the live references.
-7. The store retries a call up to 3 times after a deadlock (SQLSTATE 40P01) or a serialization failure (40001).
+7. The store retries a call up to 3 times after a deadlock (SQLSTATE 40P01) or a serialization failure (40001). Source: https://www.postgresql.org/docs/current/errcodes-appendix.html
 8. The lock timeout is 20 s. A longer wait gives STORE_UNAVAILABLE.
 
 ## Clock
@@ -113,7 +113,7 @@ The tests carry the mark `postgres`. They skip when `AGENCOVERY_TEST_PG_DSN` is 
 | `TestPostgresFixRound` | `test_call_after_close_gives_store_unavailable` | A closed store refuses a call. |
 | `TestPostgresFixRound` | `test_event_body_that_is_not_json_gives_clear_codes` | A body that is not JSON gives CHAIN_BROKEN. |
 | `TestPostgresFixRound` | `test_changed_process_id_gives_store_unavailable` | A changed process ID refuses a call. |
-| `TestPostgresFixRound` | `test_check_constraints_refuse_a_bad_kind_and_a_bad_digest` | A bad kind or digest aborts with SQLSTATE 23514. |
+| `TestPostgresFixRound` | `test_check_constraints_refuse_a_bad_kind_and_a_bad_digest` | A bad kind or digest aborts with SQLSTATE 23514. Source: https://www.postgresql.org/docs/current/errcodes-appendix.html |
 | contract suite | `tests/test_contract_postgres.py` | The store passes the same contract tests as `store.memory`. |
 | kill matrix | `test_quick_kill_matrix_passes_on_postgres` | 53 seeded kills end SUCCEEDED or NEEDS_REVIEW. |
 

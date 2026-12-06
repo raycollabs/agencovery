@@ -44,4 +44,4 @@ An empty folder has count 0. Its frame is `AGW1` plus four zero bytes. Two diffe
 
 ## Name rules
 
-Save and restore refuse a name with a colon, a trailing dot or space, a Windows device name (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9) and two names that differ only in case. A valid POSIX name with a colon is also refused. Sample: member "a:b" gives SNAPSHOT_PATH_INVALID.
+Save and restore refuse a name with a colon, a trailing dot or space, a Windows device name (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9) and two names that differ only in case. Source for the device names: https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file A valid POSIX name with a colon is also refused. Sample: member "a:b" gives SNAPSHOT_PATH_INVALID.
