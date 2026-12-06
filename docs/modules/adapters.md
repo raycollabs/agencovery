@@ -1,0 +1,75 @@
+# Module: adapters.generic
+
+Status: phase 1. The adapter wraps the engine for a sequential agent. It adds no dependency.
+
+## Behavior
+
+1. `open_session(store, tenant=..., worker=..., code_revisions=[...])` calls `engine.recovery.recover`. It returns a `Session`, or None when no run fits.
+2. A run that waits for review, or that the recovery ended, gives None. The lease of that run stops.
+3. `Session.effect(safety_class, step=None, reserve_micro_usd=0)` is a decorator. The decorated function runs only through `EffectRunner.run_effect`.
+4. The request of an effect is `{"args": [...], "kwargs": {...}}`. It must be JSON with no float. A float gives FLOAT_IN_HASHED_BODY.
+5. A function with a parameter named `effect_key` receives the effect key. Use it as the idempotency key of the external target.
+6. A function returns a dict or an `EffectResult`. Any other value gives BAD_ARGUMENT and an ERROR receipt.
+7. A decorated function returns the result dict. A repeat of the same step returns the stored dict and calls nothing.
+8. Step keys. An explicit `step` is the best choice. With no step, the engine uses the ordinal counter `n:0`, `n:1`. A call can set `_step="lot-2"`.
+9. The ordinal counter is for sequential code only. A call with no step from another thread raises BAD_ARGUMENT (plan 2.4.4 item 3).
+10. A step name in a new segment (after a checkpoint) gives a new key. Use one step name for one effect in one segment.
+11. `Session.checkpoint(state)` and `checkpoint_if_due(state)` call the checkpointer. `restored_state()` returns the last state, or None.
+12. `Session.end(state, code)` ends the run through the lease. `with session:` starts and stops the heartbeat thread.
+
+## Redaction
+
+13. `open_session(..., redactor=...)` sets the redactor. The default is `RuleRedactor()` in redact mode. The request, the result and the checkpoint state pass through it before each write.
+14. The live caller gets the redacted result. A result with a token returns `"[REDACTED]"` in place of the token, also on the first call.
+15. A `SecretRef` argument goes to the tool as given. The log holds `secretref:NAME`.
+16. Refuse mode raises SECRET_FINDING for a request before the intent. A secret in a result gives a receipt with the redacted result. The call then raises SECRET_FINDING. A repeat of the step returns the stored result and calls nothing.
+17. Before the first effect of a session, the adapter writes a NOTE with `app_kind` `adapter.redactor`. The body holds the fingerprint of the redactor: SHA-256 of the rule version, the mode, the key names, the exceptions and one scrypt digest for each known value. The digest list is sorted. The note holds no known value.
+18. A session that resumes a run with a note of another fingerprint raises BAD_ARGUMENT (detail `redactor`) before any effect. A run with no note is accepted.
+19. Residual risk. A person who can read the database can guess a known value offline and confirm it with its scrypt digest. Known values must have high entropy.
+20. A refused resume appends one note `adapter.redactor_mismatch` before the error. A refuse-mode finding in a result appends one note `adapter.secret_finding` with the labels and no value.
+21. A custom redactor needs a `fingerprint()` method. Without it, the adapter uses the class name. Two settings of one class then give one fingerprint.
+22. A run made by an earlier branch build has no redactor note. The adapter accepts it. This case is not supported before the first release.
+
+## Tests
+
+| Class | Function | Goal |
+|---|---|---|
+| module | `test_same_step_twice_runs_the_broker_once` | Return the memo for a repeat of a step. |
+| module | `test_effect_key_goes_to_the_function_as_idempotency_key` | Give the effect key to the tool. |
+| module | `test_ordinal_steps_give_distinct_keys` | Give distinct keys with no step. |
+| module | `test_step_argument_overrides_the_step_of_one_call` | Set the step for one call. |
+| module | `test_ordinal_call_from_another_thread_is_refused` | Refuse an ordinal key in a thread. |
+| module | `test_result_that_is_not_a_mapping_is_refused` | Refuse a result that is not a dict. |
+| module | `test_effect_result_object_carries_the_charge` | Record the charge of a model call. |
+| module | `test_second_worker_restores_state_and_skips_recorded_effect` | Skip a recorded booking after a restore. |
+| module | `test_end_marks_the_run_succeeded` | End the run through the session. |
+| module | `test_open_session_gives_none_when_no_run_fits` | Return None for another code revision. |
+| module | `test_checkpoint_if_due_follows_the_policy` | Checkpoint after a booking only. |
+| module | `test_second_worker_with_another_redactor_is_refused_and_books_once` | Refuse a resume with another redactor. |
+| module | `test_second_worker_with_the_same_redactor_resumes` | Accept a resume with the same redactor. |
+| module | `test_refuse_mode_secret_result_keeps_the_receipt_and_calls_once` | Keep the receipt for a secret result. |
+| module | `test_secret_ref_argument_is_logged_as_a_handle` | Log a SecretRef as a handle. |
+| module | `test_checkpoint_state_is_redacted` | Redact the checkpoint state. |
+| module | `test_redactor_mismatch_leaves_a_note_for_the_operator` | Leave one note for a refused resume. |
+| module | `test_secret_result_in_refuse_mode_leaves_a_finding_note` | Leave a finding note with no value. |
+
+Sample walkthroughs.
+
+1. `test_same_step_twice_runs_the_broker_once`. Book lot-1 of 100 shares with step `lot-1` two times. The ledger has 1 row. Both results are equal.
+2. `test_effect_key_goes_to_the_function_as_idempotency_key`. Book lot-1. The ledger key equals the effect key in the log. It has 64 hex digits.
+3. `test_ordinal_steps_give_distinct_keys`. Book lot-1 and lot-2 with no step. The log has 2 effect keys. The ledger has 2 rows.
+4. `test_step_argument_overrides_the_step_of_one_call`. Call with `_step="lot-2"`. The ledger key equals the key of step `lot-2`.
+5. `test_ordinal_call_from_another_thread_is_refused`. A thread books lot-1 with no step. The call raises BAD_ARGUMENT. The ledger stays empty.
+6. `test_result_that_is_not_a_mapping_is_refused`. A read returns the number 5. The call raises BAD_ARGUMENT.
+7. `test_effect_result_object_carries_the_charge`. A scripted model call returns a reply and a charge of 20,000. The run shows 20,000 charged.
+8. `test_second_worker_restores_state_and_skips_recorded_effect`. W1 checkpoints turn 0, books lot-1 and dies. W2 restores turn 0 and runs lot-1. The ledger has 1 row.
+9. `test_end_marks_the_run_succeeded`. End R-TRADE-0042. The run is SUCCEEDED.
+10. `test_open_session_gives_none_when_no_run_fits`. A worker of rev-b2 asks for a run of rev-a1. It gets None.
+11. `test_checkpoint_if_due_follows_the_policy`. After one read no checkpoint is due. After a booking the checkpoint is taken.
+12. `test_second_worker_with_another_redactor_is_refused_and_books_once`. W1 books lot-1 and dies. W2 has one known value more. W2 raises BAD_ARGUMENT. The ledger has 1 row.
+13. `test_second_worker_with_the_same_redactor_resumes`. W1 and W2 use the default redactor. W2 repeats lot-1. The ledger has 1 row.
+14. `test_refuse_mode_secret_result_keeps_the_receipt_and_calls_once`. A tool returns a token. The call raises SECRET_FINDING. A second call returns the stored result. The tool ran once.
+15. `test_secret_ref_argument_is_logged_as_a_handle`. Pass `SecretRef("broker-key")`. The tool gets the ref. The log holds `secretref:broker-key`.
+16. `test_checkpoint_state_is_redacted`. Checkpoint a state with a raw key. No stored payload holds the key.
+17. `test_redactor_mismatch_leaves_a_note_for_the_operator`. W2 has another known value and fails two times. The log holds one `adapter.redactor_mismatch` note.
+18. `test_secret_result_in_refuse_mode_leaves_a_finding_note`. A tool returns a token in refuse mode. The call raises. The log holds a finding note with the labels and no token.

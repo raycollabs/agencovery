@@ -1,0 +1,48 @@
+{
+ "commit": "42b69a86ae08115cfe0619d99e3aa4822ac6f12f",
+ "environment": {
+  "cpus": 20,
+  "machine": "AMD64",
+  "postgres": "NOT_BUILT:store.postgres",
+  "python": "3.13.7",
+  "sqlite": "3.50.4",
+  "system": "Windows 11"
+ },
+ "model_delay_ms": 800,
+ "stores": {
+  "memory": {
+   "effects": 200,
+   "intent_us": {
+    "p50": 144.25,
+    "p95": 162.825
+   },
+   "log_bytes_per_effect": 635.0,
+   "model_fraction": 0.999621,
+   "pair_us": {
+    "p50": 303.7,
+    "p95": 343.74
+   },
+   "receipt_us": {
+    "p50": 158.5,
+    "p95": 174.98
+   }
+  },
+  "sqlite": {
+   "effects": 200,
+   "intent_us": {
+    "p50": 3716.1,
+    "p95": 5346.655
+   },
+   "log_bytes_per_effect": 635.0,
+   "model_fraction": 0.990661,
+   "pair_us": {
+    "p50": 7541.7,
+    "p95": 10738.515
+   },
+   "receipt_us": {
+    "p50": 3881.3,
+    "p95": 5512.345
+   }
+  }
+ }
+}

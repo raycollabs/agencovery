@@ -1,0 +1,12 @@
+set-*-key.cmd
+private/
+.env*
+*.db
+*.sqlite
+*.sqlite3
+*.zip
+*.tar
+*.gz
+*.tgz
+*.7z
+name_denylist.txt

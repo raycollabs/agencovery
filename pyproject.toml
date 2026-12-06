@@ -1,0 +1,63 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agencovery"
+version = "0.0.0.dev0"
+description = "Crash recovery for AI agent runs: effect log, generation fence, checkpoints with digests."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.11"
+dependencies = []
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.10",
+]
+
+[project.scripts]
+agencovery = "agencovery.cli:main"
+
+[project.entry-points."agencovery.adapters"]
+memory = "agencovery.store.memory:DESCRIPTOR"
+sqlite = "agencovery.store.sqlite:DESCRIPTOR"
+postgres = "agencovery.store.postgres:DESCRIPTOR"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agencovery"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "N", "S", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+".github/scripts/**" = ["S603", "S607"]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+mypy_path = "src"
+files = ["src", ".github/scripts"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "tools"]
+addopts = "-ra"
+markers = ["postgres: needs a PostgreSQL server (set AGENCOVERY_TEST_PG_DSN)"]

@@ -1,0 +1,5 @@
+psycopg LGPL-3.0-only optional-extra
+hypothesis * dev-extra
+colorama * dev-extra
+pathspec * dev-extra
+packaging * dev-extra
