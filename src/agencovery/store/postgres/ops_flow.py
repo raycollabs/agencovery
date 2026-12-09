@@ -11,12 +11,11 @@ from agencovery.model import (
     RunState,
     canonical_json,
     check_transition,
-    digest_of,
-    segment_root,
 )
 from agencovery.model.events import APP_KIND_MAX_CHARS, ENGINE_KINDS, NOTE_MAX_BYTES
 from agencovery.store.memory import _body, _coerce, _digest, _generation, _name, _text
 from agencovery.store.postgres.base import Base
+from agencovery.store.postgres.checkpoint_util import write_checkpoint
 from agencovery.store.postgres.conn import Tx
 from agencovery.store.postgres.core import (
     append_event,
@@ -26,9 +25,8 @@ from agencovery.store.postgres.core import (
     get_run_row,
     save_run,
     set_state,
-    tail_of,
 )
-from agencovery.store.postgres.effect_util import last_event, need_payload
+from agencovery.store.postgres.effect_util import last_event
 from agencovery.store.postgres.lifecycle import finish_run, load_effects
 
 
@@ -97,42 +95,16 @@ class FlowOps(Base):
             effects = load_effects(tx, run_id)
             if any(e.state == EffectState.INTENT for e in effects.values()):
                 raise AgencoveryError(ErrorCode.OPEN_INTENT, run_id)
-            need_payload(tx, tenant, state_payload_digest)
-            tail = tail_of(tx, run_id)
-            seq = 1 if tail is None else tail[0] + 1
-            digests = tx.all(
-                "SELECT digest FROM agc_events WHERE run_id = %s AND seq > %s AND seq < %s "
-                "ORDER BY seq",
-                (run_id, run["last_checkpoint_seq"], seq),
-            )
-            fields: dict[str, Any] = {
-                "run_id": run_id,
-                "seq": seq,
-                "state_digest": state_digest,
-                "state_payload_digest": state_payload_digest,
-                "blob_digest": blob_digest,
-                "workspace_digest": workspace_digest,
-                "pins_digest": pins_digest,
-                "segment_root": segment_root([d["digest"] for d in digests]),
-            }
-            record = CheckpointRecord(**fields, checkpoint_digest=digest_of(fields))
-            event = build_event(
+            return write_checkpoint(
                 tx,
                 run,
-                EventKind.CHECKPOINT,
-                {**fields, "checkpoint_digest": record.checkpoint_digest},
-                payload_digest=state_payload_digest,
+                tenant,
+                state_digest=state_digest,
+                state_payload_digest=state_payload_digest,
+                blob_digest=blob_digest,
+                workspace_digest=workspace_digest,
+                pins_digest=pins_digest,
             )
-            commit_event(tx, run, event)
-            tx.run(
-                "INSERT INTO agc_checkpoints (run_id, seq, state_digest, state_payload_digest, "
-                "blob_digest, workspace_digest, pins_digest, segment_root, checkpoint_digest) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                tuple(vars(record).values()),
-            )
-            run["last_checkpoint_seq"] = seq
-            save_run(tx, run)
-            return record
 
         return self._run(work)
 
@@ -189,7 +161,8 @@ class FlowOps(Base):
                 raise AgencoveryError(ErrorCode.ILLEGAL_TRANSITION, run["state"])
             event = append_event(tx, run, EventKind.CANCEL_REQUESTED, {"actor": actor})
             run["cancel_requested"] = True
-            if RunState(run["state"]) in (RunState.PENDING, RunState.NEEDS_REVIEW):
+            waits = (RunState.PENDING, RunState.NEEDS_REVIEW, RunState.WAITING, RunState.SUSPENDED)
+            if RunState(run["state"]) in waits:
                 finish_run(tx, run, RunState.CANCELLED, None)
             else:
                 save_run(tx, run)

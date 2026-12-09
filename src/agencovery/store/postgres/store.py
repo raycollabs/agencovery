@@ -1,19 +1,24 @@
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from agencovery.model import AgencoveryError, ErrorCode
 from agencovery.ports import RunStore
 from agencovery.registry import AdapterDescriptor
 from agencovery.store.postgres.conn import CONNECT_TIMEOUT_S, STATEMENT_TIMEOUT_S, Pool
 from agencovery.store.postgres.migrate import apply_migrations
+from agencovery.store.postgres.ops_cache import CacheOps
 from agencovery.store.postgres.ops_effects import EffectOps
 from agencovery.store.postgres.ops_flow import FlowOps
+from agencovery.store.postgres.ops_fork import ForkOps
+from agencovery.store.postgres.ops_gate import GateOps
 from agencovery.store.postgres.ops_payload import PayloadOps
 from agencovery.store.postgres.ops_read import ReadOps
 from agencovery.store.postgres.ops_review import ReviewOps
 from agencovery.store.postgres.ops_run import RunOps
 
 
-class PostgresStore(RunOps, ReadOps, EffectOps, FlowOps, ReviewOps, PayloadOps):
+class PostgresStore(
+    RunOps, ReadOps, EffectOps, FlowOps, ReviewOps, PayloadOps, GateOps, ForkOps, CacheOps
+):
     def __init__(
         self,
         dsn: str,
@@ -24,6 +29,8 @@ class PostgresStore(RunOps, ReadOps, EffectOps, FlowOps, ReviewOps, PayloadOps):
         schema: str | None = None,
         connect_timeout: float = CONNECT_TIMEOUT_S,
         statement_timeout: float = STATEMENT_TIMEOUT_S,
+        payload_keys: Mapping[str, bytes] | None = None,
+        payload_retention_seconds: int | None = None,
     ) -> None:
         # Sample: Open "postgresql://host/db" with no psycopg. Get STORE_UNAVAILABLE at once.
         self._pool = Pool(
@@ -34,6 +41,8 @@ class PostgresStore(RunOps, ReadOps, EffectOps, FlowOps, ReviewOps, PayloadOps):
             statement_timeout=statement_timeout,
         )
         self._shift = clock_shift
+        self._payload_keys = dict(payload_keys or {})
+        self._payload_retention = payload_retention_seconds
         if migrate:
             self.migrate()
 

@@ -186,7 +186,8 @@ class RunOps(Base):
                     "LIMIT 1",
                     (run["run_id"],),
                 )
-                new_state = RunState.RECOVERING if expired or had else RunState.RUNNING
+                fresh = had is None and run["last_checkpoint_seq"] == 0
+                new_state = RunState.RUNNING if fresh and not expired else RunState.RECOVERING
                 check_transition(old_state, new_state)
                 body = {"generation": run["generation"] + 1, "worker": worker}
                 body["previous"] = old_state.value
@@ -239,4 +240,5 @@ class RunOps(Base):
 
         while (found := self._run(work)) is not None:
             done.append(found)
+        self._expire_payloads()
         return done

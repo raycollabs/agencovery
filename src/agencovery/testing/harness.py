@@ -128,6 +128,10 @@ class StoreHarness(Protocol):
 
     def sweep(self) -> list[str]: ...
 
+    def configure_payloads(
+        self, tenant_keys: dict[str, bytes] | None, retention_seconds: int | None
+    ) -> None: ...
+
     def put_payload(self, tenant: str, data: bytes) -> str: ...
 
     def get_payload(self, tenant: str, digest: str) -> bytes: ...
@@ -151,3 +155,61 @@ class StoreHarness(Protocol):
     def drop_last_event(self, run_id: str) -> None: ...
 
     def call_as_tenant(self, tenant: str, name: str, run_id: str) -> None: ...
+
+    def open_gate(
+        self,
+        run_id: str,
+        generation: int,
+        gate_id: str,
+        proposal_digest: str,
+        expires_in_s: int | None = None,
+    ) -> dict[str, Any]: ...
+
+    def decide_gate(
+        self,
+        run_id: str,
+        gate_id: str,
+        proposal_digest: str,
+        decision: str,
+        actor: str,
+        tenant: str | None = None,
+    ) -> dict[str, Any]: ...
+
+    def set_timer(
+        self, run_id: str, generation: int, timer_id: str, fire_in_s: int
+    ) -> dict[str, Any]: ...
+
+    def fire_due_timers(self) -> list[tuple[str, str]]: ...
+
+    def expire_due_gates(self) -> list[tuple[str, str]]: ...
+
+    def cache_put(
+        self,
+        tenant: str,
+        namespace: str,
+        request_bytes: bytes,
+        response_bytes: bytes,
+        run_id: str,
+        source_seq: int,
+    ) -> str: ...
+
+    def cache_get(self, tenant: str, namespace: str, key_digest: str) -> dict[str, Any] | None: ...
+
+    def cache_revoke(
+        self, tenant: str, namespace: str, key_digest: str, actor: str, reason: str
+    ) -> bool: ...
+    def fork_run(
+        self,
+        parent_id: str,
+        checkpoint_seq: int,
+        fork_id: str,
+        pins: dict[str, str] | None = None,
+        max_micro_usd: int | None = None,
+        tenant: str | None = None,
+    ) -> None: ...
+
+    def checkpoint_info(self, run_id: str) -> dict[str, Any] | None: ...
+
+    def run_pins(self, run_id: str) -> dict[str, str]: ...
+
+    def store_run_id(self, run_id: str) -> str: ...

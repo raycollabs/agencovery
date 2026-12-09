@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta
 from typing import Any
 
 from agencovery.model import (
@@ -7,7 +8,7 @@ from agencovery.model import (
     ErrorCode,
     EventKind,
     RunState,
-    sha256_hex,
+    payload_address,
 )
 from agencovery.store.memory import _digest, _name
 from agencovery.store.postgres.base import Base
@@ -16,12 +17,14 @@ from agencovery.store.postgres.core import append_event, get_run_row, save_run
 
 LIVE_REFS_SQL = (
     "SELECT e.payload_digest AS d FROM agc_events e JOIN agc_runs r ON r.run_id = e.run_id "
-    "WHERE r.tenant = %s AND r.state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED', 'LOST') "
+    "WHERE r.tenant = %s AND r.state NOT IN "
+    "('SUCCEEDED', 'FAILED', 'CANCELLED', 'LOST', 'EXPIRED') "
     "AND e.payload_digest IS NOT NULL "
     "UNION "
     "SELECT kv.value #>> '{}' AS d FROM agc_events e JOIN agc_runs r ON r.run_id = e.run_id, "
     "LATERAL jsonb_each(e.body_text::jsonb) kv "
-    "WHERE r.tenant = %s AND r.state NOT IN ('SUCCEEDED', 'FAILED', 'CANCELLED', 'LOST') "
+    "WHERE r.tenant = %s AND r.state NOT IN "
+    "('SUCCEEDED', 'FAILED', 'CANCELLED', 'LOST', 'EXPIRED') "
     "AND right(kv.key, 14) = 'payload_digest' AND jsonb_typeof(kv.value) = 'string'"
 )
 
@@ -42,19 +45,67 @@ def run_refs(tx: Tx, run_id: str) -> set[str]:
 
 
 class PayloadOps(Base):
+    _payload_keys: dict[str, bytes]
+    _payload_retention: int | None
+
+    def _expire_payloads(self) -> None:
+        # Sample: DR-7 expired 1 h ago and no live run names it. Purge it. Write 1 audit row.
+        # Sample: DR-8 expired but a RUNNING run names it. Keep it. Write no audit row.
+        def work(tx: Tx) -> None:
+            now = tx.now()
+            rows = tx.all(
+                "SELECT tenant, digest, data FROM agc_payloads WHERE expires_at <= %s "
+                "ORDER BY tenant, digest FOR UPDATE",
+                (now,),
+            )
+            live: dict[str, set[str]] = {}
+            for row in rows:
+                tenant = row["tenant"]
+                if tenant not in live:
+                    refs = tx.all(LIVE_REFS_SQL, (tenant, tenant))
+                    live[tenant] = {r["d"] for r in refs}
+                if row["digest"] in live[tenant]:
+                    continue
+                if row["data"] is not None:
+                    tx.run(
+                        "UPDATE agc_payloads SET data = NULL, purged_at = %s, expires_at = NULL "
+                        "WHERE tenant = %s AND digest = %s",
+                        (now, tenant, row["digest"]),
+                    )
+                    tx.run(
+                        "INSERT INTO agc_purge_audit (tenant, run_id, digest, actor, reason, at) "
+                        "VALUES (%s, NULL, %s, 'sweep', 'retention', %s)",
+                        (tenant, row["digest"], now),
+                    )
+                else:
+                    tx.run(
+                        "UPDATE agc_payloads SET expires_at = NULL WHERE tenant = %s "
+                        "AND digest = %s",
+                        (tenant, row["digest"]),
+                    )
+
+        self._run(work)
+
     def put_payload(self, *, tenant: str, data: bytes) -> str:
         # Sample: Put b"order 100 shares" for T-ACME twice. Get the same digest both times.
         _name(tenant, "tenant")
         if not isinstance(data, bytes):
             raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "data")
-        digest = sha256_hex(data)
+        key = self._payload_keys.get(tenant)
+        digest = payload_address(data, key)
 
         def work(tx: Tx) -> str:
+            expires = None
+            if self._payload_retention is not None:
+                expires = tx.now() + timedelta(seconds=self._payload_retention)
             tx.run(
-                "INSERT INTO agc_payloads (tenant, digest, data) VALUES (%s, %s, %s) "
-                "ON CONFLICT (tenant, digest) DO UPDATE SET data = EXCLUDED.data, "
-                "purged_at = NULL WHERE agc_payloads.data IS NULL",
-                (tenant, digest, data),
+                "INSERT INTO agc_payloads (tenant, digest, data, keyed, expires_at) "
+                "VALUES (%s, %s, %s, %s, %s) "
+                "ON CONFLICT (tenant, digest) DO UPDATE SET "
+                "data = COALESCE(agc_payloads.data, EXCLUDED.data), "
+                "purged_at = CASE WHEN agc_payloads.data IS NULL THEN NULL "
+                "ELSE agc_payloads.purged_at END, expires_at = EXCLUDED.expires_at",
+                (tenant, digest, data, key is not None, expires),
             )
             return digest
 

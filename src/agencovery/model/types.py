@@ -151,3 +151,16 @@ class ProbeStatus(StrEnum):
 class ProbeResult:
     status: ProbeStatus
     result: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class CacheEntry:
+    # Sample: Read the entry of T-ACME for prompt P-1. Get request bytes, response bytes and source.
+    tenant: str
+    namespace: str
+    key_digest: str
+    request_bytes: bytes
+    response_bytes: bytes
+    source_run_id: str
+    source_seq: int
+    entry_digest: str

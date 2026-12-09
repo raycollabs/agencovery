@@ -17,7 +17,6 @@ from agencovery.model import (
     RunState,
     canonical_json,
     digest_of,
-    sha256_hex,
 )
 from agencovery.ports import Reconciler, RunStore
 
@@ -56,8 +55,8 @@ def _settle(
     digest = payload = None
     if result is not None:
         data = canonical_json(result)
-        digest = sha256_hex(data)
         payload = lease.call(lease.store.put_payload, tenant=lease.tenant, data=data)
+        digest = payload
     lease.call(
         lease.store.write_resolved,
         lease.run_id,

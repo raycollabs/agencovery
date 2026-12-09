@@ -1,6 +1,8 @@
+from datetime import datetime
 from typing import Any, Protocol
 
 from agencovery.model import (
+    CacheEntry,
     CheckpointRecord,
     Claim,
     Decision,
@@ -155,3 +157,68 @@ class RunStore(Protocol):
     def purge_payloads(self, run_id: str, *, tenant: str, actor: str, reason: str) -> int: ...
 
     def sweep(self) -> list[str]: ...
+
+    def open_gate(
+        self,
+        run_id: str,
+        generation: int,
+        *,
+        tenant: str,
+        gate_id: str,
+        proposal_digest: str,
+        expires_at: str | None = None,
+    ) -> Event: ...
+
+    def decide_gate(
+        self,
+        run_id: str,
+        *,
+        tenant: str,
+        gate_id: str,
+        proposal_digest: str,
+        decision: str,
+        actor: str,
+    ) -> Event: ...
+
+    def set_timer(
+        self, run_id: str, generation: int, *, tenant: str, timer_id: str, fire_at: str
+    ) -> Event: ...
+
+    def fire_due_timers(
+        self, *, now: datetime | None = None, limit: int = 100
+    ) -> list[tuple[str, str]]: ...
+
+    def expire_due_gates(
+        self, *, now: datetime | None = None, limit: int = 100
+    ) -> list[tuple[str, str]]: ...
+
+    def cache_put(
+        self,
+        *,
+        tenant: str,
+        namespace: str,
+        request_bytes: bytes,
+        response_bytes: bytes,
+        source_run_id: str,
+        source_seq: int,
+    ) -> str: ...
+
+    def cache_get(self, *, tenant: str, namespace: str, key_digest: str) -> CacheEntry | None: ...
+
+    def cache_revoke(
+        self, *, tenant: str, namespace: str, key_digest: str, actor: str, reason: str
+    ) -> bool: ...
+    def fork_run(
+        self,
+        parent_run_id: str,
+        *,
+        tenant: str,
+        checkpoint_seq: int,
+        request_key: str,
+        pin_overrides: dict[str, str] | None = None,
+        max_micro_usd: int,
+        requester: str,
+        principal: str,
+        recovery_policy: RecoveryPolicy = RecoveryPolicy.ON,
+        max_resumes: int = 3,
+    ) -> str: ...

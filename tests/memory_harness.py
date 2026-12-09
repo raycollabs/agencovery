@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from agencovery.model import AgencoveryError, digest_of, sha256_hex
+from agencovery.model.digest import rfc3339
 from agencovery.store.memory import MemoryStore
 from agencovery.testing.harness import ClaimResult, ContractError
 
@@ -331,6 +332,13 @@ class MemoryHarness:
         # Sample: Expire the lease of a run with recovery off. Sweep. Get its contract ID.
         return [self._cid(item) for item in self._store.sweep()]
 
+    def configure_payloads(
+        self, tenant_keys: dict[str, bytes] | None, retention_seconds: int | None
+    ) -> None:
+        # Sample: Key T-ACME with a key. Keep payloads for 86400 s. Later puts follow both rules.
+        self._store._payload_keys = dict(tenant_keys or {})
+        self._store._payload_retention = retention_seconds
+
     def put_payload(self, tenant: str, data: bytes) -> str:
         return str(self._store.put_payload(tenant=tenant, data=data))
 
@@ -400,6 +408,177 @@ class MemoryHarness:
             event.body["tampered"] = True
         except TypeError:
             return
+
+    def _store_time(self, seconds: int) -> str:
+        # Sample: Store clock 10:00:00. Add 60 s. Get "2026-12-04T10:01:00.000000Z".
+        return rfc3339(self._now + timedelta(seconds=seconds))
+
+    def cache_put(
+        self,
+        tenant: str,
+        namespace: str,
+        request_bytes: bytes,
+        response_bytes: bytes,
+        run_id: str,
+        source_seq: int,
+    ) -> str:
+        # Sample: Put P-1 and A-1 of T-ACME in "replay" from R-TRADE-0042 seq 7. Get the key digest.
+        try:
+            return str(
+                self._store.cache_put(
+                    tenant=tenant,
+                    namespace=namespace,
+                    request_bytes=request_bytes,
+                    response_bytes=response_bytes,
+                    source_run_id=self._sid(run_id),
+                    source_seq=source_seq,
+                )
+            )
+        except AgencoveryError as error:
+            raise ContractError(error.code.value) from error
+
+    def cache_get(self, tenant: str, namespace: str, key_digest: str) -> dict[str, Any] | None:
+        # Sample: Get P-1 of T-ACME. Get a dict with both byte strings. Get a revoked P-1. Get none.
+        try:
+            entry = self._store.cache_get(tenant=tenant, namespace=namespace, key_digest=key_digest)
+        except AgencoveryError as error:
+            raise ContractError(error.code.value) from error
+        return None if entry is None else asdict(entry)
+
+    def cache_revoke(
+        self, tenant: str, namespace: str, key_digest: str, actor: str, reason: str
+    ) -> bool:
+        # Sample: U-OPS revokes P-1 for "bad answer". Get true. Revoke again. Get false.
+        try:
+            return bool(
+                self._store.cache_revoke(
+                    tenant=tenant,
+                    namespace=namespace,
+                    key_digest=key_digest,
+                    actor=actor,
+                    reason=reason,
+                )
+            )
+        except AgencoveryError as error:
+            raise ContractError(error.code.value) from error
+
+    def open_gate(
+        self,
+        run_id: str,
+        generation: int,
+        gate_id: str,
+        proposal_digest: str,
+        expires_in_s: int | None = None,
+    ) -> dict[str, Any]:
+        # Sample: Open G-1 for digest D1 with expiry in 3600 s. The state becomes WAITING.
+        expires = None if expires_in_s is None else self._store_time(expires_in_s)
+        return event_dict(
+            self._call(
+                "open_gate",
+                run_id,
+                generation,
+                gate_id=gate_id,
+                proposal_digest=proposal_digest,
+                expires_at=expires,
+            )
+        )
+
+    def decide_gate(
+        self,
+        run_id: str,
+        gate_id: str,
+        proposal_digest: str,
+        decision: str,
+        actor: str,
+        tenant: str | None = None,
+    ) -> dict[str, Any]:
+        # Sample: U-OPS sends APPROVE for G-1 with digest D1. The state becomes PENDING.
+        return event_dict(
+            self._call(
+                "decide_gate",
+                run_id,
+                tenant=tenant,
+                gate_id=gate_id,
+                proposal_digest=proposal_digest,
+                decision=decision,
+                actor=actor,
+            )
+        )
+
+    def set_timer(
+        self, run_id: str, generation: int, timer_id: str, fire_in_s: int
+    ) -> dict[str, Any]:
+        # Sample: Set T-1 to fire in 60 s. The state becomes WAITING.
+        return event_dict(
+            self._call(
+                "set_timer",
+                run_id,
+                generation,
+                timer_id=timer_id,
+                fire_at=self._store_time(fire_in_s),
+            )
+        )
+
+    def fire_due_timers(self) -> list[tuple[str, str]]:
+        # Sample: Fire the due timers. Get (R-TRADE-0042, T-1).
+        try:
+            return [(self._cid(r), t) for r, t in self._store.fire_due_timers()]
+        except AgencoveryError as error:
+            raise ContractError(error.code.value) from error
+
+    def expire_due_gates(self) -> list[tuple[str, str]]:
+        # Sample: Expire the due gates. Get (R-TRADE-0042, G-1).
+        try:
+            return [(self._cid(r), g) for r, g in self._store.expire_due_gates()]
+        except AgencoveryError as error:
+            raise ContractError(error.code.value) from error
+
+    def fork_run(
+        self,
+        parent_id: str,
+        checkpoint_seq: int,
+        fork_id: str,
+        pins: dict[str, str] | None = None,
+        max_micro_usd: int | None = None,
+        tenant: str | None = None,
+    ) -> None:
+        # Sample: Fork R-TRADE-0042 at checkpoint 3 as R-TRADE-0042-F1. Read it back as PENDING.
+        who = self._tenant_of(parent_id, tenant)
+        self._tenants.setdefault(fork_id, who)
+        try:
+            self._ids[fork_id] = self._store.fork_run(
+                self._sid(parent_id),
+                tenant=who,
+                checkpoint_seq=checkpoint_seq,
+                request_key=fork_id,
+                pin_overrides=pins,
+                max_micro_usd=CAP_MICRO_USD if max_micro_usd is None else max_micro_usd,
+                requester=REQUESTER,
+                principal=PRINCIPAL,
+            )
+        except AgencoveryError as error:
+            raise ContractError(error.code.value) from error
+
+    def checkpoint_info(self, run_id: str) -> dict[str, Any] | None:
+        # Sample: Read the latest checkpoint of R-TRADE-0042. Get seq 3 and its state digest.
+        found = self._call("latest_checkpoint", run_id)
+        if found is None:
+            return None
+        return {
+            "seq": found.seq,
+            "state_digest": found.state_digest,
+            "state_payload_digest": found.state_payload_digest,
+            "workspace_digest": found.workspace_digest,
+            "blob_digest": found.blob_digest,
+        }
+
+    def run_pins(self, run_id: str) -> dict[str, str]:
+        # Sample: Read the pins of a fork with model scripted-2. Get {"model": "scripted-2"}.
+        return dict(self._call("get_run", run_id).pins)
+
+    def store_run_id(self, run_id: str) -> str:
+        # Sample: Map the contract ID R-TRADE-0042 to the store ID. Get "R-" and 16 hex digits.
+        return self._sid(run_id)
 
     def effect_reservation(self, run_id: str, effect_key: str, attempt: int = 1) -> str:
         # Sample: Read the reservation of turn-2 attempt 1 after FAILED. Get HELD_UNKNOWN.

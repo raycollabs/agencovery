@@ -19,8 +19,22 @@ class EventKind(StrEnum):
     PIN_CHANGED = "PIN_CHANGED"
     PAYLOAD_PURGED = "PAYLOAD_PURGED"
     ENDED = "ENDED"
+    GATE_OPENED = "GATE_OPENED"
+    GATE_DECIDED = "GATE_DECIDED"
+    TIMER_SET = "TIMER_SET"
+    TIMER_FIRED = "TIMER_FIRED"
+    CACHE_HIT = "CACHE_HIT"
+    SEGMENT_COMPACTED = "SEGMENT_COMPACTED"
 
 
-ENGINE_KINDS = frozenset({EventKind.RESTORED, EventKind.RESTORE_FAILED, EventKind.RESUMED})
+ENGINE_KINDS = frozenset(
+    {
+        EventKind.RESTORED,
+        EventKind.RESTORE_FAILED,
+        EventKind.RESUMED,
+        EventKind.CACHE_HIT,
+        EventKind.SEGMENT_COMPACTED,
+    }
+)
 NOTE_MAX_BYTES = 4096
 APP_KIND_MAX_CHARS = 64

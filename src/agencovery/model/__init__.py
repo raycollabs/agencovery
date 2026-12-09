@@ -5,6 +5,7 @@ from agencovery.model.digest import (
     event_digest,
     first_prev_digest,
     is_digest,
+    payload_address,
     require_digest,
     segment_root,
     sha256_hex,
@@ -20,6 +21,7 @@ from agencovery.model.states import (
     check_transition,
 )
 from agencovery.model.types import (
+    CacheEntry,
     CheckpointRecord,
     Claim,
     Decision,
@@ -43,6 +45,7 @@ __all__ = [
     "TRANSITIONS",
     "WAIT_STATES",
     "AgencoveryError",
+    "CacheEntry",
     "CheckpointRecord",
     "Claim",
     "Decision",
@@ -68,6 +71,7 @@ __all__ = [
     "event_digest",
     "first_prev_digest",
     "is_digest",
+    "payload_address",
     "require_digest",
     "segment_root",
     "sha256_hex",

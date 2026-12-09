@@ -22,6 +22,10 @@ classifiers = [
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2"]
+langgraph = ["langgraph>=1.0"]
+deepagents = ["deepagents>=0.7", "langchain-core>=1.0"]
+mcp = ["mcp>=1.2"]
+s3 = ["boto3>=1.34"]
 dev = [
     "pytest>=8",
     "ruff>=0.6",
@@ -57,7 +61,12 @@ python_version = "3.11"
 mypy_path = "src"
 files = ["src", ".github/scripts"]
 
+[[tool.mypy.overrides]]
+module = ["langchain_core", "langchain_core.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests", "tools"]
 addopts = "-ra"
+python_classes = ["Test*", "ForkTests"]
 markers = ["postgres: needs a PostgreSQL server (set AGENCOVERY_TEST_PG_DSN)"]

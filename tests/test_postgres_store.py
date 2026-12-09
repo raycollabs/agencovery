@@ -125,7 +125,7 @@ class TestPostgresMigrations:
     def test_second_migrate_applies_nothing(self, db: Db) -> None:
         # Sample: Migrate an up-to-date database. Get 0.
         assert db.store.migrate() == 0
-        assert len(load_migrations()) == 3
+        assert len(load_migrations()) == 7
 
     def test_changed_migration_refused(self, db: Db) -> None:
         # Sample: Change the checksum of migration 1. Open the store. Get SCHEMA_VERSION_UNKNOWN.
@@ -324,3 +324,46 @@ class TestPostgresFixRound:
         assert sqlstate_of(db, event, (run_id, "NOTE", digest, digest)) is None
         checkpoint = "INSERT INTO agc_checkpoints VALUES (%s, 99, %s, %s, NULL, NULL, %s, %s, %s)"
         assert sqlstate_of(db, checkpoint, (run_id, "x", digest, digest, digest, digest)) == "23514"
+
+    def test_two_first_cache_puts_keep_the_first_answer(self, db: Db) -> None:
+        # Sample: Two threads put P-1 with A-1 and A-2 at one time. One answer stays. Both read it.
+        run_id = make_run(db.store)
+        request = b"P-1 sell 100 shares of B-77"
+        answers = [b"A-1", b"A-2"]
+        digests: list[str] = []
+        barrier = threading.Barrier(2)
+
+        def put(answer: bytes) -> None:
+            barrier.wait()
+            digests.append(
+                db.store.cache_put(
+                    tenant=TENANT,
+                    namespace="replay",
+                    request_bytes=request,
+                    response_bytes=answer,
+                    source_run_id=run_id,
+                    source_seq=1,
+                )
+            )
+
+        threads = [threading.Thread(target=put, args=(answer,)) for answer in answers]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        entry = db.store.cache_get(tenant=TENANT, namespace="replay", key_digest=digests[0])
+        if entry is None or digests[0] != digests[1]:
+            raise AssertionError("entry")
+        if entry.response_bytes not in answers:
+            raise AssertionError("answer")
+        again = db.store.cache_put(
+            tenant=TENANT,
+            namespace="replay",
+            request_bytes=request,
+            response_bytes=b"A-3",
+            source_run_id=run_id,
+            source_seq=1,
+        )
+        kept = db.store.cache_get(tenant=TENANT, namespace="replay", key_digest=again)
+        if kept is None or kept.response_bytes != entry.response_bytes:
+            raise AssertionError("first answer kept")

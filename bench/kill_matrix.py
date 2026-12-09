@@ -308,16 +308,17 @@ def stages_for(case: Case) -> list[dict[str, Any]]:
 
 
 def run_matrix(
-    seeds: int, stores: tuple[str, ...], out: Path, commit: str, jobs: int = 4
+    seeds: int, stores: tuple[str, ...], out: Path, commit: str, jobs: int = 4, first_seed: int = 0
 ) -> dict[str, Any]:
     # Sample: Run 50 seeds on memory and sqlite. Write the CSV and the JSON. Get failures [].
+    # Sample: Give first_seed 2000 and seeds 3. The cases use seeds 2000, 2001 and 2002.
     refuse_if_provider_key(os.environ)
     out.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="agc-kill-", dir=out))
     rows: list[dict[str, Any]] = []
     try:
         for store in stores:
-            cases = [plan_case(seed, store) for seed in range(seeds)]
+            cases = [plan_case(seed, store) for seed in range(first_seed, first_seed + seeds)]
             cases.append(Case(SUPERSEDE_SEED, store, "SUPERSEDE", 0, "idem", "supersede"))
             cases += [Case(seed, store, *spec) for seed, spec in ZOMBIES.items()]
             if store == "memory":
@@ -393,10 +394,17 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--stores", default=",".join(STORES))
     parser.add_argument("--commit", default="unknown")
     parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--seeds", type=int, default=0)
+    parser.add_argument("--first-seed", type=int, default=0)
     args = parser.parse_args(argv)
-    seeds = 50 if args.quick else 1000
+    seeds = args.seeds or (50 if args.quick else 1000)
     summary = run_matrix(
-        seeds, tuple(args.stores.split(",")), Path(args.out), args.commit, args.jobs
+        seeds,
+        tuple(args.stores.split(",")),
+        Path(args.out),
+        args.commit,
+        args.jobs,
+        args.first_seed,
     )
     print(json.dumps({k: summary[k] for k in ("runs", "counts", "failures")}))
     return 1 if summary["failures"] else 0

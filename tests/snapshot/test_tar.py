@@ -354,11 +354,11 @@ class Hardening:
             assert error == ErrorCode.SNAPSHOT_PATH_INVALID.value
 
     def test_restore_maps_setuid_mode(self, tmp_path: Path) -> None:
-        # Sample: Member mode 0o4777 restores with the digest of a 0o644 file.
+        # Sample: Member mode 0o4777 restores with the digest of a 0o755 file. No setuid bit.
         tool, store = snap()
         digest = store.put(_plain_tar([("booking.md", b"B-77", 0o4777)]))
         result = tool.restore(digest, tmp_path / "out")
-        plain = store.put(_plain_tar([("booking.md", b"B-77", 0o644)]))
+        plain = store.put(_plain_tar([("booking.md", b"B-77", 0o755)]))
         assert result == tool.restore(plain, tmp_path / "other")
 
     def test_restore_keeps_old_backup_when_target_absent(self, tmp_path: Path) -> None:

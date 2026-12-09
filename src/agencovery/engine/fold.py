@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from agencovery.engine.gate import GATE_KINDS, GateView, TimerView, apply_gate_event
 from agencovery.model import (
     AgencoveryError,
     CheckpointRecord,
@@ -69,6 +70,18 @@ class FoldView:
     review_key: str | None = None
     supersede_generation: dict[str, int] = field(default_factory=dict)
     continued_by: dict[str, str] = field(default_factory=dict)
+    gates: dict[str, GateView] = field(default_factory=dict)
+    timers: dict[str, TimerView] = field(default_factory=dict)
+
+    @property
+    def open_gates(self) -> list[GateView]:
+        # Sample: Gates G-1 decided and G-2 open. Get only G-2.
+        return [g for g in self.gates.values() if not g.decided]
+
+    @property
+    def pending_timers(self) -> list[TimerView]:
+        # Sample: Timers T-1 fired and T-2 not fired. Get only T-2.
+        return [t for t in self.timers.values() if not t.fired]
 
     @property
     def open_intents(self) -> list[FoldedEffect]:
@@ -133,6 +146,7 @@ def _apply(view: FoldView, e: Event) -> FoldView:
     continued, superseded, review = set(view.continued), set(view.superseded), view.review_key
     gens, by = dict(view.supersede_generation), dict(view.continued_by)
     checkpoint, start = view.checkpoint, view.segment_start_seq
+    gates, timers = dict(view.gates), dict(view.timers)
     kind, body, key = e.kind, dict(e.body), e.effect_key
     slot = (key, e.attempt) if key is not None and e.attempt is not None else None
     if kind == EventKind.EFFECT_INTENT and slot:
@@ -180,6 +194,8 @@ def _apply(view: FoldView, e: Event) -> FoldView:
         start = e.seq
         effects, continued, superseded, review = {}, set(), set(), None
         gens, by = {}, {}
+    elif kind in GATE_KINDS:
+        apply_gate_event(gates, timers, kind, body)
     elif kind == EventKind.ENDED:
         for slot_key, eff in list(effects.items()):
             if eff.state == EffectState.INTENT:
@@ -196,6 +212,8 @@ def _apply(view: FoldView, e: Event) -> FoldView:
         review,
         gens,
         by,
+        gates,
+        timers,
     )
 
 

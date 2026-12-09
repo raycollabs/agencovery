@@ -97,9 +97,42 @@ EXPECTED: dict[str, tuple[list[str], list[str]]] = {
     "get_payload": (["digest"], ["tenant"]),
     "purge_payloads": (RUN, ["tenant", "actor", "reason"]),
     "sweep": ([], []),
+    "open_gate": (FENCED, ["tenant", "gate_id", "proposal_digest", "expires_at"]),
+    "decide_gate": (RUN, ["tenant", "gate_id", "proposal_digest", "decision", "actor"]),
+    "set_timer": (FENCED, ["tenant", "timer_id", "fire_at"]),
+    "fire_due_timers": ([], ["now", "limit"]),
+    "expire_due_gates": ([], ["now", "limit"]),
+    "cache_put": (
+        [],
+        ["tenant", "namespace", "request_bytes", "response_bytes", "source_run_id", "source_seq"],
+    ),
+    "cache_get": ([], ["tenant", "namespace", "key_digest"]),
+    "cache_revoke": ([], ["tenant", "namespace", "key_digest", "actor", "reason"]),
+    "fork_run": (
+        ["parent_run_id"],
+        [
+            "tenant",
+            "checkpoint_seq",
+            "request_key",
+            "pin_overrides",
+            "max_micro_usd",
+            "requester",
+            "principal",
+            "recovery_policy",
+            "max_resumes",
+        ],
+    ),
 }
 
-DEFAULTS = {"lease_seconds": 30, "after_seq": 0, "max_resumes": 3}
+DEFAULTS = {
+    "lease_seconds": 30,
+    "after_seq": 0,
+    "max_resumes": 3,
+    "expires_at": None,
+    "pin_overrides": None,
+    "now": None,
+    "limit": 100,
+}
 
 
 def shape(owner: type, name: str) -> tuple[list[str], list[str]]:
@@ -116,7 +149,7 @@ def shape(owner: type, name: str) -> tuple[list[str], list[str]]:
 
 @pytest.mark.parametrize("owner", [RunStore, MemoryStore])
 def test_port_signatures_keyword_only(owner: type) -> None:
-    # Sample: Read 23 methods of the port and the memory store. Only run_id, generation positional.
+    # Sample: Read 32 methods of the port and the memory store. Only run_id, generation positional.
     for name, expected in EXPECTED.items():
         assert shape(owner, name) == expected, name
     for name in ("put_payload", "get_payload"):
@@ -125,10 +158,10 @@ def test_port_signatures_keyword_only(owner: type) -> None:
 
 @pytest.mark.parametrize("owner", [RunStore, MemoryStore])
 def test_port_has_all_methods_with_read_effects(owner: type) -> None:
-    # Sample: List the public methods of the port. Get 23 names with read_effects.
-    public = {n for n, v in vars(owner).items() if callable(v) and not n.startswith("_")}
+    # Sample: List the public methods of the port. Get 32 names with read_effects.
+    public = {n for n in dir(owner) if callable(getattr(owner, n)) and not n.startswith("_")}
     assert set(EXPECTED) <= public
-    assert len(EXPECTED) == 23
+    assert len(EXPECTED) == 32
 
 
 @pytest.mark.parametrize("owner", [RunStore, MemoryStore])

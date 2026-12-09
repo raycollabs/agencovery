@@ -1,0 +1,37 @@
+# Changelog
+
+All dates are in 2026. The project is pre-alpha. The API can change in any release.
+
+## 0.2.0rc1 (2026-12-09)
+
+### Added
+
+- Keyed payload addresses (HMAC-SHA-256 with a tenant key) and a payload retention sweep.
+- Gates bound to a proposal digest, durable timers, and the states WAITING, SUSPENDED and EXPIRED.
+- Progress liveness: a run with no receipt in the hang window is marked, and a PostgreSQL NOTIFY hint.
+- Fork of a run (`fork_run`) and a model-call cache with the event CACHE_HIT.
+- S3-compatible blob store with an injected client.
+- Admission hooks before claim and before effect.
+- Read-only MCP tool layer. The server wrapper needs the extra `mcp`.
+- LangGraph adapter and Deep Agents adapter. Each has real-kill tests.
+- Contract tag `agc-contract-v1` for the changed `RunStore` port.
+- Segment compaction, first slice: an archive of a closed segment and a SEGMENT_COMPACTED link event with a verifier. No event row is removed. PostgreSQL migration 0007.
+
+### Changed
+
+- The export gate no longer needs git 2.28 or newer.
+- The README states the real status of the project.
+
+### Fixed
+
+- The PostgreSQL cache write no longer lets a second first-writer replace a live entry.
+
+## 0.1.0rc1 (internal, 2026-12-06)
+
+### Added
+
+- Run model, six ports, registry and an in-memory store.
+- SQLite store and PostgreSQL store.
+- Engine: fold, lease, effects, checkpoint, recovery, unknown outcome and sweep.
+- Snapshot, filesystem blob store, redaction, generic adapter, command line tool and the `trade_booking` demo.
+- Seven repository checks and the kill matrix tests.

@@ -29,9 +29,9 @@ from agencovery.model import (
     digest_of,
     event_digest,
     first_prev_digest,
+    payload_address,
     require_digest,
     segment_root,
-    sha256_hex,
 )
 from agencovery.model.digest import (
     EVENT_EXTRA_LEVELS,
@@ -46,6 +46,7 @@ from agencovery.model.digest import (
 from agencovery.model.events import APP_KIND_MAX_CHARS, ENGINE_KINDS, NOTE_MAX_BYTES
 from agencovery.ports import RunStore
 from agencovery.registry import AdapterDescriptor
+from agencovery.store.memory_cache import CacheKey, CacheMixin, CacheRow
 
 _E = TypeVar("_E")
 LEASE_MAX_SECONDS = 86400
@@ -92,6 +93,16 @@ def _digest(value: object, name: str) -> str:
         return require_digest(value)
     except AgencoveryError:
         raise AgencoveryError(ErrorCode.BAD_DIGEST, name) from None
+
+
+def _time(value: object, name: str) -> str:
+    # Sample: Check "tomorrow". Raise BAD_ARGUMENT. Check "2026-12-07T09:00:00.000000Z". Return it.
+    text = _text(value, name)
+    try:
+        parse_rfc3339(text)
+    except ValueError:
+        raise AgencoveryError(ErrorCode.BAD_ARGUMENT, name) from None
+    return text
 
 
 def _generation(value: object) -> int:
@@ -175,15 +186,26 @@ class _Run:
     checkpoints: list[CheckpointRecord] = field(default_factory=list)
 
 
-class MemoryStore:
-    def __init__(self, clock: Callable[[], datetime] | None = None) -> None:
+class MemoryStore(CacheMixin):
+    def __init__(
+        self,
+        clock: Callable[[], datetime] | None = None,
+        *,
+        payload_keys: Mapping[str, bytes] | None = None,
+        payload_retention_seconds: int | None = None,
+    ) -> None:
         # Sample: Make a store with a fake clock at 10:00:00. Claim for 30 s. Lease ends 10:00:30.
+        # Sample: Key T-ACME. Keep payloads 86400 s. A put for T-ACME gives an HMAC digest.
+        self._payload_keys: dict[str, bytes] = dict(payload_keys or {})
+        self._payload_retention = payload_retention_seconds
+        self._payload_expiry: dict[tuple[str, str], str] = {}
         self._clock = clock or (lambda: datetime.now(UTC))
         self._lock = threading.RLock()
         self._runs: dict[str, _Run] = {}
         self._requests: dict[tuple[str, str], str] = {}
         self._payloads: dict[tuple[str, str], bytes | None] = {}
         self._purge_audit: list[dict[str, Any]] = []
+        self._cache: dict[CacheKey, CacheRow] = {}
 
     def health(self) -> None:
         return None
@@ -412,6 +434,113 @@ class MemoryStore:
             self._commit(run, event)
             return run_id
 
+    def fork_run(
+        self,
+        parent_run_id: str,
+        *,
+        tenant: str,
+        checkpoint_seq: int,
+        request_key: str,
+        pin_overrides: dict[str, str] | None = None,
+        max_micro_usd: int,
+        requester: str,
+        principal: str,
+        recovery_policy: RecoveryPolicy = RecoveryPolicy.ON,
+        max_resumes: int = 3,
+    ) -> str:
+        # Sample: Fork R-TRADE-0042 at checkpoint 3. Get a new PENDING run with events 1 and 2.
+        # Sample: Fork with model scripted-2. Get a PIN_CHANGED event 3 with old and new pins.
+        # Sample: Fork twice with the same request key. Get the same run ID. No new events.
+        policy = _coerce(RecoveryPolicy, recovery_policy, "recovery_policy")
+        _count(checkpoint_seq, "checkpoint_seq", 1)
+        _count(max_micro_usd, "max_micro_usd")
+        _count(max_resumes, "max_resumes")
+        overrides = _text_map({} if pin_overrides is None else pin_overrides, "pin_overrides")
+        for text, name in (
+            (parent_run_id, "parent_run_id"),
+            (tenant, "tenant"),
+            (request_key, "request_key"),
+            (requester, "requester"),
+            (principal, "principal"),
+        ):
+            _name(text, name)
+        with self._lock:
+            parent = self._get(parent_run_id, tenant)
+            cut = next((c for c in parent.checkpoints if c.seq == checkpoint_seq), None)
+            if cut is None:
+                raise AgencoveryError(ErrorCode.NOT_FOUND, f"checkpoint {checkpoint_seq}")
+            pins = {**parent.pins, **overrides}
+            changed = {k: v for k, v in pins.items() if parent.pins.get(k) != v}
+            change = _stored({"old": {k: parent.pins.get(k) for k in changed}, "new": changed})
+            lineage = {"parent_run_id": parent.run_id, "fork_seq": cut.seq}
+            known = self._requests.get((tenant, request_key))
+            if known is not None:
+                old = self._runs[known]
+                same = (
+                    old.events[0].body.get("parent_run_id") == parent.run_id
+                    and old.events[0].body.get("fork_seq") == cut.seq
+                    and old.pins == pins
+                    and old.max_micro_usd == max_micro_usd
+                    and old.requester == requester
+                    and old.principal == principal
+                    and old.recovery_policy == policy
+                    and old.max_resumes == max_resumes
+                )
+                if not same:
+                    raise AgencoveryError(ErrorCode.ALREADY_RECORDED, request_key)
+                return known
+            run_id = "R-" + digest_of([tenant, request_key])[:16]
+            if run_id in self._runs:
+                raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "run ID in use")
+            self._need_payload(tenant, cut.state_payload_digest)
+            body = _stored(
+                {
+                    "tenant": tenant,
+                    "request_key": request_key,
+                    "spec_digest": parent.spec_digest,
+                    "pins": parent.pins,
+                    "code_revision": parent.code_revision,
+                    "max_micro_usd": max_micro_usd,
+                    "max_resumes": max_resumes,
+                    "recovery_policy": policy.value,
+                    "requester": requester,
+                    "principal": principal,
+                    **lineage,
+                }
+            )
+            run = _Run(
+                run_id=run_id,
+                tenant=tenant,
+                request_key=request_key,
+                spec_digest=parent.spec_digest,
+                state=RunState.PENDING,
+                code_revision=parent.code_revision,
+                pins=dict(parent.pins),
+                recovery_policy=policy,
+                max_resumes=max_resumes,
+                max_micro_usd=max_micro_usd,
+                requester=requester,
+                principal=principal,
+                created_at=rfc3339(self._now()),
+            )
+            event = self._build(run, EventKind.RUN_CREATED, body)
+            self._runs[run_id] = run
+            self._requests[(tenant, request_key)] = run_id
+            self._commit(run, event)
+            self._write_checkpoint(
+                run,
+                tenant,
+                state_digest=cut.state_digest,
+                state_payload_digest=cut.state_payload_digest,
+                blob_digest=cut.blob_digest,
+                workspace_digest=cut.workspace_digest,
+                pins_digest=cut.pins_digest,
+            )
+            if changed:
+                self._append(run, EventKind.PIN_CHANGED, change)
+                run.pins = pins
+            return run_id
+
     def get_run(self, run_id: str, *, tenant: str) -> RunView:
         with self._lock:
             return self._view(self._get(run_id, tenant))
@@ -440,7 +569,9 @@ class MemoryStore:
                 previous = run.owner
                 if expired and not self._expire(run):
                     continue
-                had_claim = any(e.kind == EventKind.CLAIMED.value for e in run.events)
+                had_claim = run.last_checkpoint_seq > 0 or any(
+                    e.kind == EventKind.CLAIMED.value for e in run.events
+                )
                 old_state = run.state
                 new_state = RunState.RECOVERING if expired or had_claim else RunState.RUNNING
                 check_transition(old_state, new_state)
@@ -873,31 +1004,51 @@ class MemoryStore:
             run = self._fence(run_id, generation, tenant)
             if any(e.state == EffectState.INTENT for e in run.effects.values()):
                 raise AgencoveryError(ErrorCode.OPEN_INTENT, run_id)
-            self._need_payload(tenant, state_payload_digest)
-            seq = len(run.events) + 1
-            root = segment_root(
-                [e.digest for e in run.events if run.last_checkpoint_seq < e.seq < seq]
-            )
-            fields: dict[str, Any] = {
-                "run_id": run_id,
-                "seq": seq,
-                "state_digest": state_digest,
-                "state_payload_digest": state_payload_digest,
-                "blob_digest": blob_digest,
-                "workspace_digest": workspace_digest,
-                "pins_digest": pins_digest,
-                "segment_root": root,
-            }
-            record = CheckpointRecord(**fields, checkpoint_digest=digest_of(fields))
-            self._append(
+            return self._write_checkpoint(
                 run,
-                EventKind.CHECKPOINT,
-                {**fields, "checkpoint_digest": record.checkpoint_digest},
-                payload_digest=state_payload_digest,
+                tenant,
+                state_digest=state_digest,
+                state_payload_digest=state_payload_digest,
+                blob_digest=blob_digest,
+                workspace_digest=workspace_digest,
+                pins_digest=pins_digest,
             )
-            run.checkpoints.append(record)
-            run.last_checkpoint_seq = seq
-            return record
+
+    def _write_checkpoint(
+        self,
+        run: _Run,
+        tenant: str,
+        *,
+        state_digest: str,
+        state_payload_digest: str,
+        blob_digest: str | None,
+        workspace_digest: str | None,
+        pins_digest: str,
+    ) -> CheckpointRecord:
+        # Sample: Write a checkpoint after event 5. The record has seq 6 and a segment root.
+        self._need_payload(tenant, state_payload_digest)
+        seq = len(run.events) + 1
+        root = segment_root([e.digest for e in run.events if run.last_checkpoint_seq < e.seq < seq])
+        fields: dict[str, Any] = {
+            "run_id": run.run_id,
+            "seq": seq,
+            "state_digest": state_digest,
+            "state_payload_digest": state_payload_digest,
+            "blob_digest": blob_digest,
+            "workspace_digest": workspace_digest,
+            "pins_digest": pins_digest,
+            "segment_root": root,
+        }
+        record = CheckpointRecord(**fields, checkpoint_digest=digest_of(fields))
+        self._append(
+            run,
+            EventKind.CHECKPOINT,
+            {**fields, "checkpoint_digest": record.checkpoint_digest},
+            payload_digest=state_payload_digest,
+        )
+        run.checkpoints.append(record)
+        run.last_checkpoint_seq = seq
+        return record
 
     def latest_checkpoint(self, run_id: str, *, tenant: str) -> CheckpointRecord | None:
         with self._lock:
@@ -953,7 +1104,12 @@ class MemoryStore:
                 raise AgencoveryError(ErrorCode.ILLEGAL_TRANSITION, run.state.value)
             event = self._append(run, EventKind.CANCEL_REQUESTED, {"actor": actor})
             run.cancel_requested = True
-            if run.state in (RunState.PENDING, RunState.NEEDS_REVIEW):
+            if run.state in (
+                RunState.PENDING,
+                RunState.NEEDS_REVIEW,
+                RunState.WAITING,
+                RunState.SUSPENDED,
+            ):
                 self._finish(run, RunState.CANCELLED, None)
             return event
 
@@ -1082,9 +1238,13 @@ class MemoryStore:
         _name(tenant, "tenant")
         if not isinstance(data, bytes):
             raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "data")
-        digest = sha256_hex(data)
         with self._lock:
+            digest = payload_address(data, self._payload_keys.get(tenant))
             self._payloads[(tenant, digest)] = data
+            if self._payload_retention is None:
+                self._payload_expiry.pop((tenant, digest), None)
+            else:
+                self._payload_expiry[(tenant, digest)] = self._lease_text(self._payload_retention)
         return digest
 
     def get_payload(self, digest: str, *, tenant: str) -> bytes:
@@ -1144,11 +1304,30 @@ class MemoryStore:
             self._commit(run, event)
             return count
 
+    def _expire_payloads(self, now: datetime) -> None:
+        # Sample: DR-7 expired 1 h ago and no live run names it. Purge it. Write 1 audit row.
+        # Sample: DR-8 expired but a RUNNING run names it. Keep it. Write no audit row.
+        live: dict[str, set[str]] = {}
+        for run in self._runs.values():
+            if run.state not in END_STATES:
+                live.setdefault(run.tenant, set()).update(self._payload_refs(run))
+        for (tenant, digest), expiry in sorted(self._payload_expiry.items()):
+            if parse_rfc3339(expiry) > now or digest in live.get(tenant, set()):
+                continue
+            del self._payload_expiry[(tenant, digest)]
+            if self._payloads.get((tenant, digest)) is None:
+                continue
+            self._payloads[(tenant, digest)] = None
+            self._purge_audit.append(
+                {"tenant": tenant, "digest": digest, "actor": "sweep", "reason": "retention"}
+            )
+
     def sweep(self) -> list[str]:
         # Sample: Sweep a RUNNING run with expired lease, recovery on. Get its ID. State PENDING.
         ended: list[str] = []
         with self._lock:
             now = self._now()
+            self._expire_payloads(now)
             for run in sorted(self._runs.values(), key=lambda r: (r.created_at, r.run_id)):
                 if run.state not in ACTIVE_STATES or parse_rfc3339(run.lease_until or "") >= now:
                     continue
@@ -1158,6 +1337,154 @@ class MemoryStore:
                     run.wait_code = ErrorCode.LEASE_EXPIRED
                 ended.append(run.run_id)
         return ended
+
+    def _gate_events(self, run: _Run, gate_id: str) -> tuple[Event | None, Event | None]:
+        # Sample: Read gate G-1 of R-TRADE-0042. Get its GATE_OPENED event and its decision or None.
+        opened = decided = None
+        for e in run.events:
+            if e.body.get("gate_id") != gate_id:
+                continue
+            if e.kind == EventKind.GATE_OPENED.value:
+                opened = e
+            elif e.kind == EventKind.GATE_DECIDED.value and decided is None:
+                decided = e
+        return opened, decided
+
+    def _wait(self, run: _Run, kind: EventKind, body: dict[str, Any]) -> Event:
+        # Sample: Open gate G-1 with 1 open intent. Raise OPEN_INTENT. The state stays RUNNING.
+        if any(e.state == EffectState.INTENT for e in run.effects.values()):
+            raise AgencoveryError(ErrorCode.OPEN_INTENT, run.run_id)
+        if run.state != RunState.RUNNING:
+            raise AgencoveryError(ErrorCode.ILLEGAL_TRANSITION, run.state.value)
+        event = self._build(run, kind, body)
+        self._set_state(run, RunState.WAITING)
+        return self._commit(run, event)
+
+    def open_gate(
+        self,
+        run_id: str,
+        generation: int,
+        *,
+        tenant: str,
+        gate_id: str,
+        proposal_digest: str,
+        expires_at: str | None = None,
+    ) -> Event:
+        # Sample: Open G-1 for digest D1 of "sell 100 shares of B-77". The state becomes WAITING.
+        _name(gate_id, "gate_id")
+        _digest(proposal_digest, "proposal_digest")
+        if expires_at is not None:
+            _time(expires_at, "expires_at")
+        body = {"gate_id": gate_id, "proposal_digest": proposal_digest, "expires_at": expires_at}
+        _stored(body)
+        with self._lock:
+            run = self._fence(run_id, generation, tenant)
+            if self._gate_events(run, gate_id)[0] is not None:
+                raise AgencoveryError(ErrorCode.ALREADY_RECORDED, gate_id)
+            return self._wait(run, EventKind.GATE_OPENED, body)
+
+    def decide_gate(
+        self,
+        run_id: str,
+        *,
+        tenant: str,
+        gate_id: str,
+        proposal_digest: str,
+        decision: str,
+        actor: str,
+    ) -> Event:
+        # Sample: Send APPROVE for D2 to a gate with D1. Raise BAD_ARGUMENT. The run stays WAITING.
+        # Sample: Send APPROVE for D1 two times. The second call returns the first event.
+        _name(gate_id, "gate_id")
+        _digest(proposal_digest, "proposal_digest")
+        _name(decision, "decision")
+        _name(actor, "actor")
+        body = {
+            "gate_id": gate_id,
+            "proposal_digest": proposal_digest,
+            "decision": decision,
+            "actor": actor,
+        }
+        _stored(body)
+        with self._lock:
+            run = self._get(run_id, tenant)
+            opened, decided = self._gate_events(run, gate_id)
+            if opened is None:
+                raise AgencoveryError(ErrorCode.NOT_FOUND, gate_id)
+            if opened.body["proposal_digest"] != proposal_digest:
+                raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "proposal_digest")
+            if decided is not None:
+                if decided.body["decision"] != decision:
+                    raise AgencoveryError(ErrorCode.ALREADY_RECORDED, gate_id)
+                return copy.deepcopy(decided)
+            if run.state != RunState.WAITING:
+                raise AgencoveryError(ErrorCode.ILLEGAL_TRANSITION, run.state.value)
+            event = self._build(run, EventKind.GATE_DECIDED, body)
+            self._set_state(run, RunState.PENDING)
+            return self._commit(run, event)
+
+    def set_timer(
+        self, run_id: str, generation: int, *, tenant: str, timer_id: str, fire_at: str
+    ) -> Event:
+        # Sample: Set T-1 for 09:00 in RUNNING. The state becomes WAITING. Set T-1 again: refused.
+        _name(timer_id, "timer_id")
+        _time(fire_at, "fire_at")
+        body = {"timer_id": timer_id, "fire_at": fire_at}
+        with self._lock:
+            run = self._fence(run_id, generation, tenant)
+            if any(e.body.get("timer_id") == timer_id for e in run.events):
+                raise AgencoveryError(ErrorCode.ALREADY_RECORDED, timer_id)
+            return self._wait(run, EventKind.TIMER_SET, body)
+
+    def _last_wait(self, run: _Run) -> Event | None:
+        # Sample: Timer T-1 fired. Gate G-1 opened later. The last wait event is GATE_OPENED.
+        kinds = (EventKind.GATE_OPENED.value, EventKind.TIMER_SET.value)
+        return next((e for e in reversed(run.events) if e.kind in kinds), None)
+
+    def _waiting(self, now: datetime | None) -> tuple[datetime, list[_Run]]:
+        stamp = self._now() if now is None else now.astimezone(UTC)
+        found = [r for r in self._runs.values() if r.state == RunState.WAITING]
+        return stamp, sorted(found, key=lambda r: (r.created_at, r.run_id))
+
+    def fire_due_timers(
+        self, *, now: datetime | None = None, limit: int = 100
+    ) -> list[tuple[str, str]]:
+        # Sample: T-1 is due at 09:00. Call at 09:01. Get (R-1, T-1). Call again: none.
+        _count(limit, "limit", 1)
+        fired: list[tuple[str, str]] = []
+        with self._lock:
+            stamp, runs = self._waiting(now)
+            for run in runs:
+                last = self._last_wait(run)
+                if last is None or last.kind != EventKind.TIMER_SET.value or len(fired) >= limit:
+                    continue
+                if parse_rfc3339(last.body["fire_at"]) > stamp:
+                    continue
+                timer_id = str(last.body["timer_id"])
+                self._append(run, EventKind.TIMER_FIRED, {"timer_id": timer_id})
+                self._set_state(run, RunState.PENDING)
+                fired.append((run.run_id, timer_id))
+        return fired
+
+    def expire_due_gates(
+        self, *, now: datetime | None = None, limit: int = 100
+    ) -> list[tuple[str, str]]:
+        # Sample: Gate G-1 expires at 09:00. Call at 09:01 with no decision. The run is EXPIRED.
+        _count(limit, "limit", 1)
+        expired: list[tuple[str, str]] = []
+        with self._lock:
+            stamp, runs = self._waiting(now)
+            for run in runs:
+                last = self._last_wait(run)
+                if last is None or last.kind != EventKind.GATE_OPENED.value:
+                    continue
+                if last.body.get("expires_at") is None or len(expired) >= limit:
+                    continue
+                if parse_rfc3339(last.body["expires_at"]) > stamp:
+                    continue
+                self._finish(run, RunState.EXPIRED, None)
+                expired.append((run.run_id, str(last.body["gate_id"])))
+        return expired
 
 
 def open_memory(url: str) -> RunStore:

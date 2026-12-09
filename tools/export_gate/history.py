@@ -97,7 +97,8 @@ def replay(
 ) -> tuple[list[str], list[dict[str, object]]]:
     # Sample: Copy 2 commits. The new log has 2 commits and the named author.
     out.mkdir(parents=True, exist_ok=False)
-    require_git(git(["init", "-b", "export"], out), "init")
+    require_git(git(["init"], out), "init")
+    require_git(git(["symbolic-ref", "HEAD", "refs/heads/export"], out), "branch")
     identity = author_env(author_name, author_email)
     copied: list[str] = []
     blocked: list[dict[str, object]] = []

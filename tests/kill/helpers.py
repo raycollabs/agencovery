@@ -84,3 +84,27 @@ def redactor_worker(folder: str, name: str, known: list[str]) -> None:
         (base / f"{name}.result").write_text("ok", encoding="ascii")
     except AgencoveryError as error:
         (base / f"{name}.result").write_text(f"{error.code.value} {error.detail}", encoding="ascii")
+
+
+def timer_worker(folder: str, name: str, seconds: int) -> None:
+    # Sample: W1 claims B-77, sets timer T-1 for 60 s later, writes "W1.set" and waits for the kill.
+    from datetime import timedelta
+
+    from agencovery.engine.lease import LeaseKeeper
+    from agencovery.engine.waits import set_timer
+    from agencovery.store.sqlite import SqliteStore
+
+    base = Path(folder)
+    clock = FileClock(base / "clock.txt")
+    store = SqliteStore(str(base / "agc.db"), clock=clock)
+    claim = store.claim(worker=name, code_revisions=["rev-a1"], lease_seconds=30)
+    assert claim is not None
+    lease = LeaseKeeper(
+        store,
+        tenant="T-ACME",
+        run_id=claim.run.run_id,
+        generation=claim.run.generation,
+    )
+    set_timer(lease, "T-1", clock() + timedelta(seconds=seconds))
+    (base / f"{name}.set").write_text("ok", encoding="ascii")
+    time.sleep(60)

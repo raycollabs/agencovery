@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import json
 import re
 from collections.abc import Mapping
@@ -64,6 +65,14 @@ def canonical_json(value: Any) -> bytes:
 
 def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def payload_address(data: bytes, key: bytes | None = None) -> str:
+    # Sample: Address b"DR-7" with no key. Get its SHA-256 hex.
+    # Sample: Address b"DR-7" with the key of T-ACME. Get the HMAC-SHA-256 hex.
+    if key is None:
+        return sha256_hex(data)
+    return hmac.new(key, data, hashlib.sha256).hexdigest()
 
 
 def digest_of(value: Any) -> str:

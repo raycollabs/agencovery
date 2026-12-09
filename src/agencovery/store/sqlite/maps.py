@@ -1,7 +1,9 @@
 import sqlite3
 from typing import Any
 
+from agencovery.model import CacheEntry
 from agencovery.store.memory import _Run
+from agencovery.store.memory_cache import CacheRow
 from agencovery.store.sqlite.rows import Snapshot, load_run
 
 
@@ -117,6 +119,33 @@ class PayloadMap(dict[tuple[str, str], "bytes | None"]):
         )
 
 
+class ExpiryMap(dict[tuple[str, str], str]):
+    # Sample: Set the expiry of DR-7 for T-ACME. Read it. Pop it. Read none.
+    def __init__(self, ref: SessionRef) -> None:
+        super().__init__()
+        self._ref = ref
+
+    def __setitem__(self, key: tuple[str, str], value: str) -> None:
+        self._ref.need().conn.execute(
+            "UPDATE payloads SET expires_at = ? WHERE tenant = ? AND digest = ?", (value, *key)
+        )
+
+    def __delitem__(self, key: tuple[str, str]) -> None:
+        self.pop(key, None)
+
+    def pop(self, key: tuple[str, str], default: Any = None) -> Any:
+        self._ref.need().conn.execute(
+            "UPDATE payloads SET expires_at = NULL WHERE tenant = ? AND digest = ?", key
+        )
+        return default
+
+    def items(self) -> Any:
+        rows = self._ref.need().conn.execute(
+            "SELECT tenant, digest, expires_at FROM payloads WHERE expires_at IS NOT NULL"
+        )
+        return [((str(t), str(d)), str(e)) for t, d, e in rows.fetchall()]
+
+
 class AuditList(list[dict[str, Any]]):
     # Sample: Append 1 audit row for a purged digest. Read 1 row from the table.
     def __init__(self, ref: SessionRef) -> None:
@@ -127,4 +156,48 @@ class AuditList(list[dict[str, Any]]):
         self._ref.need().conn.execute(
             "INSERT INTO purge_audit (tenant, digest, actor, reason) VALUES (?, ?, ?, ?)",
             (item["tenant"], item["digest"], item["actor"], item["reason"]),
+        )
+
+
+class CacheMap(dict[tuple[str, str, str], CacheRow]):
+    # Sample: Put the entry of P-1. Read it. Revoke it. Read the revoke pair. Put it again. No pair.
+    def __init__(self, ref: SessionRef) -> None:
+        super().__init__()
+        self._ref = ref
+
+    def get(self, key: tuple[str, str, str], default: Any = None) -> Any:
+        row = (
+            self._ref.need()
+            .conn.execute(
+                "SELECT request, response, source_run_id, source_seq, entry_digest, revoked_by, "
+                "revoked_reason FROM cache_entries "
+                "WHERE tenant = ? AND namespace = ? AND key_digest = ?",
+                key,
+            )
+            .fetchone()
+        )
+        if row is None:
+            return default
+        entry = CacheEntry(
+            key[0], key[1], key[2], bytes(row[0]), bytes(row[1]), row[2], int(row[3]), row[4]
+        )
+        return CacheRow(entry, None if row[5] is None else (row[5], row[6]))
+
+    def __setitem__(self, key: tuple[str, str, str], value: CacheRow) -> None:
+        e = value.entry
+        by, reason = value.revoked or (None, None)
+        self._ref.need().conn.execute(
+            "INSERT OR REPLACE INTO cache_entries (tenant, namespace, key_digest, request, "
+            "response, source_run_id, source_seq, entry_digest, revoked_by, revoked_reason) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                *key,
+                e.request_bytes,
+                e.response_bytes,
+                e.source_run_id,
+                e.source_seq,
+                e.entry_digest,
+                by,
+                reason,
+            ),
         )

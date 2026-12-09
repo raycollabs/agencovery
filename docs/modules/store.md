@@ -181,6 +181,18 @@ Each returned event is a copy. A change to it does not change the log (rev-003 m
     A later `put_payload` of purged bytes stores the bytes again. The old audit row stays.
 11. Each write that names a payload digest checks under the lock that the bytes exist for the tenant (rev-003 M-11, plan 2.11 item 6). The methods are `write_intent` (`request_payload_digest`), `write_receipt`, `write_resolved` and `resolve_review` (`result_payload_digest`), and `checkpoint` (`state_payload_digest`). A digest never put gives NOT_FOUND. A purged digest gives PAYLOAD_PURGED. An identical repeat of a stored write skips this check.
 12. Each digest argument must have 64 lowercase hex characters. A trailing newline gives BAD_DIGEST.
+13. Keyed payload address (plan 2.4.3 item 9, O-06). A store takes the option `payload_keys`, a map of tenant to key bytes.
+    A tenant with a key gets HMAC-SHA-256 of the bytes as the address. A tenant with no key gets SHA-256 of the bytes.
+    The default is no key. A payload put before a key exists keeps its plain address and stays readable.
+    The same bytes for two tenants with two keys give two addresses. A keyed payload is not found by its plain digest.
+    The address keeps the form of 64 lowercase hex characters. The `RunStore` signatures do not change.
+    PostgreSQL stores a `keyed` flag in each payload row. The row guard checks SHA-256 only for rows with `keyed` false.
+14. Payload retention. A store takes the option `payload_retention_seconds`. The default is none: payloads stay.
+    A put sets the expiry to the store clock plus the retention time. A repeated put sets a new expiry.
+    `sweep` purges each payload that is past its expiry. It keeps a payload that a non-end run of the same tenant refers to.
+    A purge by the sweep writes one audit row with actor `sweep` and reason `retention`. It writes no run event.
+    A second sweep writes no second row. A later `put_payload` of the same bytes stores them again with a new expiry.
+    `sweep` returns the same list of run IDs as before.
 
 ## Event body keys
 

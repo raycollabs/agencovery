@@ -389,3 +389,155 @@ Steps (plan 2.8):
 5. `test_continue_after_unknown_unsafe_effect_writes_the_operator_actor`. Email E-9 is open with no probe. O-7 says CONTINUE. The resolution names O-7.
 6. `test_local_write_and_booking_count_without_a_manual_note`. After C1 a booking is due. A write of `booking.md` gives a new blob at C2. No `note` call.
 7. `test_partial_run_list_deletes_no_blob`. The run list is empty and `complete` is False. Both blobs stay and the audit is empty.
+
+## engine.gate (phase 2, work package P2-4, part 1)
+
+This part folds gate and timer events. It adds no store method.
+
+Event bodies:
+- `GATE_OPENED`: `gate_id`, `proposal_digest`.
+- `GATE_DECIDED`: `gate_id`, `proposal_digest`, `decision`, `actor`.
+- `TIMER_SET`: `timer_id`, `fire_at`.
+- `TIMER_FIRED`: `timer_id`.
+
+Fold rules:
+1. `GATE_OPENED` adds an open gate to `FoldView.gates`.
+2. `GATE_DECIDED` closes the gate one time. A second decision changes nothing.
+3. `TIMER_SET` adds a timer. `TIMER_FIRED` marks it fired one time.
+4. A run with no such events folds as before. `gates` and `timers` stay empty.
+
+`check_decision` refuses a decision with another proposal digest. It raises `BAD_ARGUMENT`. The gate stays open.
+
+## engine.waits (phase 2, P2-4, part 2)
+
+The module `engine/waits.py` gives the engine API for gates and timers. The store methods and the states WAITING, SUSPENDED and EXPIRED are in the port (ruling `orch-042`).
+
+Functions:
+1. `open_gate(lease, gate_id, proposal, expires_at=None)` writes GATE_OPENED. The run moves to WAITING. The store releases the lease and the keeper stops.
+2. `decide_gate(store, run_id, ...)` computes the digest of the proposal from canonical JSON. The same decision a second time returns the first event. Another decision raises ALREADY_RECORDED. Another proposal raises BAD_ARGUMENT.
+3. `set_timer(lease, timer_id, fire_at)` writes TIMER_SET. The run moves to WAITING.
+4. `fire_due(store, now=None)` calls `fire_due_timers` and `expire_due_gates`. It returns a `DueReport` with two lists. A timer fires one time. A gate with `expires_at` in the past moves its run to EXPIRED.
+5. `read_waits(store, run_id, tenant=...)` folds all events from seq 0. It returns the gates and the timers.
+
+Rules:
+1. The store has two methods: `fire_due_timers` and `expire_due_gates`. They are separate on purpose. A caller can run one without the other.
+2. An open intent blocks `open_gate` and `set_timer` with OPEN_INTENT. The run stays RUNNING.
+3. `claim` and `sweep` leave WAITING and SUSPENDED runs alone. A decision or a timer moves the run to PENDING. The next `recover` claims it.
+4. A cancel request ends a WAITING run as CANCELLED.
+5. The actor of a decision is data. No agent writes an approval for a user.
+6. A timer set before a worker kill fires one time after the kill. The kill test uses a real process.
+
+| Class | Function | Goal |
+|---|---|---|
+| TestWaits | `test_digest_ignores_key_order` | One digest for one proposal. |
+| TestWaits | `test_open_gate_waits_and_releases_the_lease` | WAITING and no lease. |
+| TestWaits | `test_decide_moves_the_run_to_pending_and_repeat_returns_first_event` | Idempotent decision. |
+| TestWaits | `test_other_proposal_is_refused_and_run_stays_waiting` | Digest check. |
+| TestWaits | `test_other_decision_after_a_decision_is_refused` | One decision for each gate. |
+| TestWaits | `test_timer_fires_one_time` | One TIMER_FIRED. |
+| TestWaits | `test_gate_expires_with_no_decision` | EXPIRED end state. |
+| TestWaits | `test_gate_with_no_expiry_never_expires` | No time, no expiry. |
+| TestWaitRecovery | `test_claim_and_sweep_leave_a_waiting_run_alone` | No claim, no sweep. |
+| TestWaitRecovery | `test_decided_run_is_claimed_and_the_decision_is_readable` | Resume after a decision. |
+| TestWaitRecovery | `test_fired_timer_run_is_claimed_and_the_timer_is_marked_fired` | Resume after a timer. |
+| TestWaitRecovery | `test_open_intent_blocks_a_gate` | OPEN_INTENT. |
+| TestWaitRecovery | `test_cancel_ends_a_waiting_run` | CANCELLED from WAITING. |
+| WaitKillTests | `test_timer_set_before_a_real_kill_fires_one_time_after_recovery` | Real kill, one fire. |
+
+1. `test_timer_set_before_a_real_kill_fires_one_time_after_recovery`. W1 sets T-1 for 60 s later and dies. At +61 s the first call fires T-1. The second call fires nothing. W2 claims B-77.
+2. `test_gate_expires_with_no_decision`. G-1 for 100 shares of B-77 ends in 60 s. At +61 s the run is EXPIRED. A late APPROVE by U-7 raises an error.
+
+Not done: the state SUSPENDED has no engine function. No caller moves a run into it yet.
+
+## engine.admission (phase 2, P2-7)
+
+1. `AdmissionHook` is an optional object with two methods: `before_claim(ClaimRequest)` and `before_effect(EffectRequest)`.
+2. Each method returns True to allow. Any other result refuses.
+3. `ClaimRequest` holds the worker, the code revisions and the lease time. `EffectRequest` holds the run ID, the effect key, the safety class, the request digest and the reserve. Neither holds payload text.
+4. `recover(..., admission=hook)` calls `before_claim` before `store.claim`. A refusal raises PERMISSION_DENIED. The run stays PENDING and the log stays the same.
+5. `EffectRunner(..., admission=hook)` calls `before_effect` for a live effect. The call comes after the budget check and before the payload write and the intent. A refusal raises PERMISSION_DENIED. No intent and no call happen.
+6. A memo hit calls no hook, because it starts no effect.
+7. A hook that raises counts as a refusal. The error detail holds only the exception class name.
+8. The hooks run in the engine and outside any store transaction. A hook can wait on a slow policy service. It must not call the store of the same run.
+9. The default is no hook. Behaviour is then the same as in phase 1.
+10. `open_session(..., admission=hook)` passes the hook through.
+
+| Class | Function | Goal |
+|---|---|---|
+| TestAdmission | `test_refusal_before_claim_leaves_the_run_pending` | Stop the claim with no state change. |
+| TestAdmission | `test_refusal_before_effect_writes_no_intent` | Stop the effect with no intent. |
+| TestAdmission | `test_raising_hook_is_a_refusal_with_no_payload_text` | Treat a raise as a refusal with the class name only. |
+| TestAdmission | `test_default_no_hook_keeps_the_old_behaviour` | Keep phase 1 behaviour with no hook. |
+| TestAdmission | `test_allowing_hook_lets_claim_and_effect_pass` | Let an allowed claim and effect run. |
+
+1. `test_refusal_before_claim_leaves_the_run_pending`. The hook refuses W1 for B-77. The call raises PERMISSION_DENIED. The run stays PENDING with no events.
+2. `test_refusal_before_effect_writes_no_intent`. The hook refuses lot 1 of B-77. The call raises PERMISSION_DENIED. The broker gets no call and the log has no intent.
+3. `test_raising_hook_is_a_refusal_with_no_payload_text`. The hook raises ValueError with "sell 100 B-77". The error detail names ValueError only.
+4. `test_default_no_hook_keeps_the_old_behaviour`. W1 claims B-77 with no hook. Lot 1 books one time.
+5. `test_allowing_hook_lets_claim_and_effect_pass`. The hook allows both. The run is RUNNING and lot 1 books one time.
+
+## Keyed tenants in the engine (phase 2, orch-043)
+
+1. The engine never hashes a payload by itself. It uses the digest that `put_payload` returns.
+2. A receipt, a resolution and a checkpoint hold that digest. A keyed tenant gets the HMAC address. An unkeyed tenant gets SHA-256 as before.
+3. The restore check puts the stored state bytes again through `put_payload`. It compares the returned digest with the checkpoint digest. A changed byte gives RESTORE_DIGEST_MISMATCH.
+4. The request digest of an effect stays a plain content digest of the request body. The body holds no secret value.
+
+| Class | Function | Goal |
+|---|---|---|
+| TestKeyedEngine | `test_keyed_tenant_survives_a_kill_after_a_checkpoint` | Keyed run ends SUCCEEDED after a kill. |
+| TestKeyedEngine | `test_keyed_tenant_stores_the_hmac_address_in_the_checkpoint_and_receipt` | HMAC digests in the log. |
+| TestKeyedEngine | `test_unkeyed_tenant_keeps_the_plain_digest` | No change without a key. |
+| TestKeyedUnknownResolution | `test_probe_result_of_a_keyed_tenant_uses_the_store_address` | HMAC digest in a resolution. |
+
+1. `test_keyed_tenant_survives_a_kill_after_a_checkpoint`. T-ACME has a key. W1 books lot 1, takes C1, books lot 2 and dies. W2 restores C1, repeats lot 2 with no second call, and ends SUCCEEDED.
+2. `test_unkeyed_tenant_keeps_the_plain_digest`. T-ACME has no key. The C1 digest equals SHA-256 of the state bytes.
+
+## Progress liveness (phase 2, P2-5)
+
+1. `check_liveness(store, runs, now=..., window_seconds=..., hint=None)` finds hung runs. It uses only the log and the clock that the caller gives.
+2. A run is hung when its state is RUNNING or RECOVERING and no progress event is newer than `now - window_seconds`.
+3. Progress events are CLAIMED, RESUMED, RESTORED, EFFECT_RECEIPT, EFFECT_RESOLVED and CHECKPOINT. A run with none uses `created_at`.
+4. WAITING, SUSPENDED, PENDING and NEEDS_REVIEW runs are never hung. The report lists them as skipped.
+5. A hung run gets a NOTE `engine.hang` with the last progress time and the window. Then `mark_review` moves it to NEEDS_REVIEW with the code WORKER_ERROR. The calls use the generation of the run.
+6. A stale generation or an illegal transition means the run moved on. The check skips that run.
+7. The `RunStore` port has no change. Thus a run with no effect key in its log cannot get NEEDS_REVIEW. The report lists it as `unmarked`.
+8. The `hint` callable gets the tenant and the run id after a mark. An error in the hint does not undo the mark.
+9. `adapters.notify.PgNotifyHint(connection, channel)` is a hint. It runs `pg_notify` with the run id as the payload. Listeners must still poll. A lost hint changes nothing.
+
+| Class | Function | Goal |
+|---|---|---|
+| TestLiveness | `test_run_without_receipts_is_marked_hung` | A run with no receipt in the window gets NEEDS_REVIEW and one hint. |
+| TestLiveness | `test_recent_receipt_keeps_the_run_running` | A fresh receipt keeps the run RUNNING. |
+| TestLiveness | `test_waiting_run_is_not_hung` | A WAITING run is skipped. |
+| TestLiveness | `test_run_with_no_effect_is_listed_but_not_marked` | A run with no effect key is listed as unmarked. |
+| TestLiveness | `test_failing_hint_does_not_undo_the_mark` | A hint error leaves NEEDS_REVIEW in place. |
+| TestLiveness | `test_zero_window_is_refused` | Window 0 gives BAD_ARGUMENT. |
+| TestPgNotifyHint | `test_hint_sends_the_run_id_only` | The notify call holds the run id and no other text. |
+| TestPgNotifyHint | `test_bad_channel_name_is_refused` | A channel with a space gives BAD_ARGUMENT. |
+
+1. `test_run_without_receipts_is_marked_hung`. W1 claims B-77 and writes the intent of lot-1. The clock moves 400 s. The window is 300 s. The check marks the run NEEDS_REVIEW and calls the hint one time.
+2. `test_recent_receipt_keeps_the_run_running`. Lot-1 gets its receipt. 100 s later the check runs. The run stays RUNNING.
+3. `test_waiting_run_is_not_hung`. The run sets timer T-1 for 13:00. Two hours pass. The check lists the run as skipped. The state stays WAITING.
+4. `test_run_with_no_effect_is_listed_but_not_marked`. W1 claims B-77 and writes no intent. 400 s pass. The report lists the run as unmarked. The state stays RUNNING.
+5. `test_failing_hint_does_not_undo_the_mark`. The hint raises ValueError. The run stays NEEDS_REVIEW.
+6. `test_zero_window_is_refused`. The call with window 0 raises BAD_ARGUMENT.
+7. `test_hint_sends_the_run_id_only`. The hint for R-TRADE-0042 runs `pg_notify` with channel `agencovery_runs` and the run id.
+8. `test_bad_channel_name_is_refused`. The channel "a b; drop" raises BAD_ARGUMENT.
+
+## engine.fork (phase 2, P2-3)
+
+1. `fork(store, run_id, ...)` makes a new run from one checkpoint of a parent run. It calls the port method `fork_run`.
+2. The fork has its own run ID, so its effect keys never match the keys of the parent.
+3. The fork log holds RUN_CREATED with `parent_run_id` and `fork_seq`, then a copy of the checkpoint record, then PIN_CHANGED when a pin changes.
+4. The log of the parent after the cut point is not copied. `read_lineage` returns the parent events up to the cut and then the own events of the fork.
+5. The first claim of a fork gives RECOVERING. The engine restores the checkpoint, as after a crash.
+6. A fork has its own budget. The parent can be in any state, also ended.
+7. A repeated `fork_run` with the same request key and same input returns the first fork. Other input raises ALREADY_RECORDED.
+8. Not done in this package: FORK_EXTERNAL_WRITE_REFUSED, sandbox routing, the family budget total, and the model-call cache read.
+
+| Class | Function | Goal |
+|---|---|---|
+| ForkTests | `test_fork_copies_log_and_new_run_diverges` | A fork has the parent log up to the cut point and then its own events. |
+
+1. `test_fork_copies_log_and_new_run_diverges`. R-TRADE-0042 books lot-1, takes a checkpoint, then books lot-2. A fork at that checkpoint with model m-2 gets 3 own events. W2 claims the fork and books lot-3. The parent log has no lot-3.

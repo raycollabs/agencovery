@@ -39,6 +39,8 @@ class ErrorCode(StrEnum):
     LEASE_EXPIRED = auto()
     BLOB_NOT_FOUND = auto()
     UNKNOWN_ADAPTER = auto()
+    CACHE_KEY_COLLISION = auto()
+    ARCHIVE_DIGEST_MISMATCH = auto()
 
 
 class AgencoveryError(Exception):

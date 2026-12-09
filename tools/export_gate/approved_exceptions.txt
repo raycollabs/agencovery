@@ -3,3 +3,4 @@ hypothesis * dev-extra
 colorama * dev-extra
 pathspec * dev-extra
 packaging * dev-extra
+boto3 * optional-extra

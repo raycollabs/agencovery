@@ -49,9 +49,10 @@ def identity(name: str, email: str) -> dict[str, str]:
 
 
 def start_repo(folder: Path, env: dict[str, str]) -> None:
-    # Sample: git init -b sample. The branch exists.
+    # Sample: git init and a HEAD that names branch sample. The branch is "sample".
     folder.mkdir(parents=True, exist_ok=True)
-    git(folder, ["init", "-b", "sample"], env)
+    git(folder, ["init"], env)
+    git(folder, ["symbolic-ref", "HEAD", "refs/heads/sample"], env)
 
 
 def commit_file(repo: Path, relative: str, text: str, env: dict[str, str], message: str) -> None:

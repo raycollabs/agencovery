@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from agencovery.engine.admission import AdmissionHook, EffectRequest, admit_effect
 from agencovery.engine.fold import SUPERSEDED_NOTE, FoldView, MemoEntry, fold
 from agencovery.engine.lease import LeaseKeeper
 from agencovery.model import (
@@ -13,7 +14,6 @@ from agencovery.model import (
     canonical_json,
     digest_of,
     effect_key_for,
-    sha256_hex,
 )
 
 NOTE_KEYS_MAX = 40
@@ -36,9 +36,15 @@ class Recorded:
 
 
 class EffectRunner:
-    def __init__(self, lease: LeaseKeeper, view: FoldView | None = None) -> None:
+    def __init__(
+        self,
+        lease: LeaseKeeper,
+        view: FoldView | None = None,
+        admission: AdmissionHook | None = None,
+    ) -> None:
         # Sample: Make a runner for R-TRADE-0042 with a fold that holds lot 1. Lot 1 is in the memo.
         self.lease = lease
+        self.admission = admission
         self.store = lease.store
         self.view = view or FoldView(lease.run_id)
         self.memo: dict[str, MemoEntry] = dict(self.view.memo)
@@ -74,10 +80,10 @@ class EffectRunner:
         run = self.lease.call(self.store.get_run, self.lease.run_id, tenant=self.lease.tenant)
         return run.max_micro_usd - run.reserved_micro_usd - run.charged_micro_usd
 
-    def _put(self, value: dict[str, Any]) -> tuple[str, str]:
+    def _put(self, value: dict[str, Any]) -> str:
+        # Sample: Put the lot-1 result of keyed tenant T-ACME. Get the HMAC address of the store.
         data = canonical_json(value)
-        payload = self.lease.call(self.store.put_payload, tenant=self.lease.tenant, data=data)
-        return sha256_hex(data), payload
+        return self.lease.call(self.store.put_payload, tenant=self.lease.tenant, data=data)
 
     def _load(self, entry: MemoEntry) -> Recorded:
         result: dict[str, Any] | None = None
@@ -169,7 +175,11 @@ class EffectRunner:
         lease, store = self.lease, self.store
         if reserve > self.headroom():
             raise AgencoveryError(ErrorCode.BUDGET_EXCEEDED, lease.run_id)
-        _, request_payload = self._put(request)
+        admit_effect(
+            self.admission,
+            EffectRequest(lease.run_id, key, safety_class, request_digest, reserve),
+        )
+        request_payload = self._put(request)
         records = [
             r
             for r in lease.call(store.read_effects, lease.run_id, tenant=lease.tenant)
@@ -214,7 +224,8 @@ class EffectRunner:
             if not isinstance(out, EffectResult):
                 raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "call result")
             done = out
-            result_digest, payload = self._put(done.result)
+            payload = self._put(done.result)
+            result_digest = payload
         except Exception as error:
             lease.call(
                 store.write_receipt,

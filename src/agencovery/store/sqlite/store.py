@@ -1,6 +1,6 @@
 import functools
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any, Concatenate, ParamSpec, TypeVar
 
@@ -10,6 +10,8 @@ from agencovery.registry import AdapterDescriptor
 from agencovery.store.memory import MemoryStore
 from agencovery.store.sqlite.maps import (
     AuditList,
+    CacheMap,
+    ExpiryMap,
     PayloadMap,
     RequestMap,
     RunMap,
@@ -35,8 +37,17 @@ def _atomic(fn: Callable[Concatenate[Any, P], R]) -> Callable[Concatenate[Any, P
 
 class SqliteStore(MemoryStore):
     # Sample: Open "agc.db". Claim R-TRADE-0042 from two stores. One gets generation 1.
-    def __init__(self, path: str, clock: Callable[[], datetime] | None = None) -> None:
-        super().__init__(clock)
+    def __init__(
+        self,
+        path: str,
+        clock: Callable[[], datetime] | None = None,
+        *,
+        payload_keys: Mapping[str, bytes] | None = None,
+        payload_retention_seconds: int | None = None,
+    ) -> None:
+        super().__init__(
+            clock, payload_keys=payload_keys, payload_retention_seconds=payload_retention_seconds
+        )
         self._closed = False
         self._conn = connect(path)
         try:
@@ -48,7 +59,9 @@ class SqliteStore(MemoryStore):
         self._runs = RunMap(self._ref)
         self._requests = RequestMap(self._ref)
         self._payloads = PayloadMap(self._ref)
+        self._payload_expiry = ExpiryMap(self._ref)
         self._purge_audit = AuditList(self._ref)
+        self._cache = CacheMap(self._ref)
 
     def close(self) -> None:
         # Sample: Close the store. A later call raises STORE_UNAVAILABLE.
@@ -121,6 +134,15 @@ class SqliteStore(MemoryStore):
     get_payload = _atomic(MemoryStore.get_payload)
     purge_payloads = _atomic(MemoryStore.purge_payloads)
     sweep = _atomic(MemoryStore.sweep)
+    open_gate = _atomic(MemoryStore.open_gate)
+    decide_gate = _atomic(MemoryStore.decide_gate)
+    set_timer = _atomic(MemoryStore.set_timer)
+    fire_due_timers = _atomic(MemoryStore.fire_due_timers)
+    expire_due_gates = _atomic(MemoryStore.expire_due_gates)
+    cache_put = _atomic(MemoryStore.cache_put)
+    cache_get = _atomic(MemoryStore.cache_get)
+    cache_revoke = _atomic(MemoryStore.cache_revoke)
+    fork_run = _atomic(MemoryStore.fork_run)
 
 
 def open_sqlite(url: str) -> RunStore:

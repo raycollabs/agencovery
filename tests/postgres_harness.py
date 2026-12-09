@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import itertools
 import os
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
 import pytest
 
+from agencovery.model.digest import rfc3339
 from agencovery.store.postgres import PostgresStore
 from memory_harness import MemoryHarness
 
@@ -55,6 +57,10 @@ class PostgresHarness(MemoryHarness):
     def advance_clock(self, seconds: int) -> None:
         # Sample: Advance the clock 31 s. The lease of 30 s ends.
         self._offset += seconds
+
+    def _store_time(self, seconds: int) -> str:
+        # Sample: Store clock is the DB clock plus the shift. Add 60 s. Get a time 60 s ahead.
+        return rfc3339(datetime.now(UTC) + timedelta(seconds=self._offset + seconds))
 
     def _tamper(self, sql: str, params: tuple[Any, ...]) -> None:
         # Sample: Change event 3 as a superuser with triggers off. The guards refuse a normal role.

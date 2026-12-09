@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from agencovery.engine.admission import AdmissionHook, ClaimRequest, admit_claim
 from agencovery.engine.effects import EffectRunner
 from agencovery.engine.fold import FoldView, check_chain, fold
 from agencovery.engine.lease import LeaseKeeper
@@ -11,7 +12,6 @@ from agencovery.model import (
     EventKind,
     RunState,
     RunView,
-    sha256_hex,
 )
 from agencovery.ports import Reconciler, RunStore, Snapshotter
 
@@ -68,9 +68,11 @@ def recover(
     policy: UnknownPolicy | None = None,
     reconciler: Reconciler | None = None,
     lease_seconds: int = 30,
+    admission: AdmissionHook | None = None,
 ) -> RecoveryResult | None:
     # Sample: W2 claims R-TRADE-0042 after W1 died. Restore checkpoint C1. State RUNNING. RESUMED.
     # Sample: The blob of C1 is gone. End LOST with SNAPSHOT_MISSING. Restore never tries C0.
+    admit_claim(admission, ClaimRequest(worker, tuple(code_revisions), lease_seconds))
     claim = store.claim(worker=worker, code_revisions=code_revisions, lease_seconds=lease_seconds)
     if claim is None:
         return None
@@ -86,7 +88,7 @@ def recover(
     if run.cancel_requested:
         return _stop(lease, RunState.CANCELLED, None, {})
     if run.state == RunState.RUNNING:
-        return RecoveryResult(run, lease, EffectRunner(lease), None, False)
+        return RecoveryResult(run, lease, EffectRunner(lease, admission=admission), None, False)
     checkpoint = lease.call(store.latest_checkpoint, run.run_id, tenant=tenant)
     since = max(checkpoint.seq - 1, 0) if checkpoint else 0
     events = lease.call(store.read_events, run.run_id, tenant=tenant, after_seq=since)
@@ -108,7 +110,8 @@ def recover(
             if error.code not in PAYLOAD_MISSING_CODES:
                 raise
             return _stop(lease, RunState.LOST, ErrorCode.SNAPSHOT_MISSING, {"checkpoint_seq": seq})
-        if sha256_hex(state_payload) != checkpoint.state_payload_digest:
+        stored = lease.call(store.put_payload, tenant=tenant, data=state_payload)
+        if stored != checkpoint.state_payload_digest:
             return _stop(
                 lease, RunState.FAILED, ErrorCode.RESTORE_DIGEST_MISMATCH, {"checkpoint_seq": seq}
             )
@@ -165,5 +168,5 @@ def recover(
     view = fold(run.run_id, again, FoldView(run.run_id, last_seq=since))
     current = lease.call(store.get_run, run.run_id, tenant=tenant)
     return RecoveryResult(
-        current, lease, EffectRunner(lease, view), state_payload, checkpoint is not None
+        current, lease, EffectRunner(lease, view, admission), state_payload, checkpoint is not None
     )

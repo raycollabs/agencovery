@@ -240,6 +240,7 @@ def open_session(
     lease_seconds: int = 30,
     checkpoint_policy: CheckpointPolicy | None = None,
     redactor: Any = None,
+    admission: Any = None,
 ) -> Session | None:
     # Sample: Worker W2 calls open_session. It claims R-TRADE-0042 and restores C1. Get a Session.
     # Sample: No run fits rev-a1. Get None. A run in NEEDS_REVIEW also gives None.
@@ -253,6 +254,7 @@ def open_session(
         policy=policy,
         reconciler=reconciler,
         lease_seconds=lease_seconds,
+        admission=admission,
     )
     if found is None or found.runner is None:
         if found is not None:

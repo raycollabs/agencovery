@@ -4,7 +4,11 @@ import threading
 from typing import Any
 
 from agencovery.model import digest_of, sha256_hex
+from agencovery.testing.contract_cache import CacheContract
 from agencovery.testing.contract_depth import DepthContract, PayloadDigestContract
+from agencovery.testing.contract_fork import ForkContract
+from agencovery.testing.contract_gate import GateContract
+from agencovery.testing.contract_payload import KeyedDigestContract, RetentionContract
 from agencovery.testing.contract_types import NulContract, TypeContract
 from agencovery.testing.harness import ClaimResult, ContractError, StoreHarness
 
@@ -1507,6 +1511,8 @@ class StoreContractCases(
     EffectContract,
     CancelContract,
     PayloadContract,
+    KeyedDigestContract,
+    RetentionContract,
     LogContract,
     ReviewContract,
     TenantContract,
@@ -1519,5 +1525,8 @@ class StoreContractCases(
     DigestRuleContract,
     DepthContract,
     PayloadDigestContract,
+    GateContract,
+    CacheContract,
+    ForkContract,
 ):
     pass
