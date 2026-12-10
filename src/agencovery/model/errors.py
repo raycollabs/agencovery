@@ -41,6 +41,8 @@ class ErrorCode(StrEnum):
     UNKNOWN_ADAPTER = auto()
     CACHE_KEY_COLLISION = auto()
     ARCHIVE_DIGEST_MISMATCH = auto()
+    STALE_DECISION = auto()
+    REPLAY_DIVERGED = auto()
 
 
 class AgencoveryError(Exception):

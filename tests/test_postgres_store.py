@@ -125,7 +125,7 @@ class TestPostgresMigrations:
     def test_second_migrate_applies_nothing(self, db: Db) -> None:
         # Sample: Migrate an up-to-date database. Get 0.
         assert db.store.migrate() == 0
-        assert len(load_migrations()) == 7
+        assert len(load_migrations()) == 8
 
     def test_changed_migration_refused(self, db: Db) -> None:
         # Sample: Change the checksum of migration 1. Open the store. Get SCHEMA_VERSION_UNKNOWN.

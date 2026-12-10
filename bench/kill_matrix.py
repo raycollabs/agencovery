@@ -195,7 +195,7 @@ def run_case(case: Case, root: Path, host: Any) -> dict[str, Any]:
             kill_process(process)
             errors.append(f"{name}: timeout")
         if process.exitcode not in (0, None) and not (folder / f"{name}.done").exists():
-            errors.append(f"{name}: exit {process.exitcode}")
+            errors.append(f"{name}: exit {process.exitcode} {error_tail(folder, name)}")
         if (folder / f"{name}.resumed").exists() and killed_at:
             resumed_at = json.loads((folder / f"{name}.resumed").read_text())["at"]
         break
@@ -255,7 +255,7 @@ def run_zombie(
     second = spawn({**base, "worker": "W2", "workspace": str(folder / "ws-W2"), **stages[1]})
     second.join(WAIT)
     if second.exitcode != 0:
-        errors.append(f"W2: exit {second.exitcode}")
+        errors.append(f"W2: exit {second.exitcode} {error_tail(folder, 'W2')}")
     resumed = (
         json.loads((folder / "W2.resumed").read_text())["at"]
         if (folder / "W2.resumed").exists()
@@ -305,6 +305,15 @@ def stages_for(case: Case) -> list[dict[str, Any]]:
     paced = {**rule, "pace_ms": 3 if case.point == "TIME" else 0}
     first = {"point": case.point, "hit": case.hit}
     return [{**paced, **first}, {**rule, "point": None, "hit": 0}]
+
+
+def error_tail(folder: Path, name: str) -> str:
+    # Sample: W2 wrote a trace that ends with "OperationalError: too many clients". Get that line.
+    path = folder / f"{name}.error"
+    if not path.exists():
+        return ""
+    lines = [line for line in json.loads(path.read_text())["trace"].splitlines() if line.strip()]
+    return lines[-1][:160] if lines else ""
 
 
 def run_matrix(

@@ -25,6 +25,7 @@ class EventKind(StrEnum):
     TIMER_FIRED = "TIMER_FIRED"
     CACHE_HIT = "CACHE_HIT"
     SEGMENT_COMPACTED = "SEGMENT_COMPACTED"
+    DERIVED_INVALIDATED = "DERIVED_INVALIDATED"
 
 
 ENGINE_KINDS = frozenset(
@@ -34,6 +35,7 @@ ENGINE_KINDS = frozenset(
         EventKind.RESUMED,
         EventKind.CACHE_HIT,
         EventKind.SEGMENT_COMPACTED,
+        EventKind.DERIVED_INVALIDATED,
     }
 )
 NOTE_MAX_BYTES = 4096

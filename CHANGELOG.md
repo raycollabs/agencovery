@@ -2,6 +2,22 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## 0.3.0rc1 (2026-12-09)
+
+### Added
+
+- Phase 3 core: decision lineage with event time and record time, lazy invalidation of decisions after a rule update (event DERIVED_INVALIDATED, PostgreSQL migration 0008) and offline replay of a recorded run.
+- Trajectory export with OpenTelemetry GenAI attribute names. The default export has no text. Text export needs a redactor.
+- A failure taxonomy as data and a retry decision function.
+- Nightly kill matrix runner (`bench/nightly.py`) with a time window.
+- The failure message of a kill-matrix worker shows the last line of its trace.
+
+### Not done in phase 3 (roadmap)
+
+- Removal of archived event rows after compaction (needs contract tag v2).
+- A2A effect class (needs contract tag v2).
+- RAG over run history, frame protocol for untrusted workers, hill climb on forks.
+
 ## 0.2.0rc1 (2026-12-09)
 
 ### Added
