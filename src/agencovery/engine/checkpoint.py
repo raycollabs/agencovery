@@ -15,7 +15,9 @@ from agencovery.model import (
 )
 from agencovery.ports import Snapshotter
 
-EXTERNAL_WRITES = frozenset({EffectClass.EXTERNAL_IDEMPOTENT, EffectClass.EXTERNAL_UNSAFE})
+EXTERNAL_WRITES = frozenset(
+    {EffectClass.EXTERNAL_IDEMPOTENT, EffectClass.EXTERNAL_UNSAFE, EffectClass.A2A_CALL}
+)
 
 
 @dataclass(frozen=True)

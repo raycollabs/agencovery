@@ -7,7 +7,7 @@ Status: phase 2 draft. The project uses semantic versioning from version 1.0. Be
 1. The version number has the form MAJOR.MINOR.PATCH.
 2. A change in a name listed in `docs/api.md` is an API change.
 3. Before 1.0, each API change goes in the CHANGELOG under the heading "Changed" or "Removed".
-4. The run log format has a version. A change in the event kinds, the body keys or the digest rules needs a new contract tag. The tags so far are `agc-contract-v0` and `agc-contract-v1`.
+4. The run log format has a version. A change in the event kinds, the body keys or the digest rules needs a new contract tag. The tags so far are `agc-contract-v0`, `agc-contract-v1` and `agc-contract-v2`.
 5. A new version reads every log that an older version in the same line wrote. A new version can refuse a log that it cannot read, with a typed error. It never reads such a log in a wrong way.
 6. A database migration only goes forward. A migration is safe to apply two times. The migration number is part of the store contract.
 7. An optional extra (`postgres`, `mcp`, `langgraph`, `deepagents`) can pin another range of its package in a minor version. The range change goes in the CHANGELOG.

@@ -13,6 +13,7 @@ class EffectClass(StrEnum):
     LOCAL_WRITE = "LOCAL_WRITE"
     EXTERNAL_IDEMPOTENT = "EXTERNAL_IDEMPOTENT"
     EXTERNAL_UNSAFE = "EXTERNAL_UNSAFE"
+    A2A_CALL = "A2A_CALL"
 
 
 class EffectState(StrEnum):

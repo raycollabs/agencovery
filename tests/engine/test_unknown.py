@@ -308,3 +308,20 @@ class TestReview:
         )
         run = env.store.get_run(env.run_id, tenant=TENANT)
         assert (run.reserved_micro_usd, run.charged_micro_usd) == (0, 0)
+
+
+class TestA2aClass:
+    def test_a2a_call_with_a_probe_hit_uses_the_probe_result(self) -> None:
+        # Sample: A call to agent AG-2 left no receipt. The probe finds it. HAPPENED. Memo holds it.
+        env, key = crash_with_open(EffectClass.A2A_CALL)
+        probe = Probe(ProbeStatus.FOUND, {"task": "T-9", "state": "done"})
+        out = resolve_open_intents(lease_for(env), view_of(env), None, probe)
+        assert out.resolved == (key,) and probe.asked == [key]
+        assert effect_of(env, key).decision == Decision.HAPPENED
+
+    def test_a2a_call_without_a_probe_needs_review(self) -> None:
+        # Sample: A call to agent AG-2 left no receipt and no probe exists. The run needs review.
+        env, key = crash_with_open(EffectClass.A2A_CALL)
+        out = resolve_open_intents(lease_for(env), view_of(env), None, None)
+        assert out.review_key == key
+        assert out.review_code == ErrorCode.EFFECT_OUTCOME_UNKNOWN

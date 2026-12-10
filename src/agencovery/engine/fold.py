@@ -18,7 +18,9 @@ from agencovery.model import (
     first_prev_digest,
 )
 
-EXTERNAL_CLASSES = frozenset({EffectClass.EXTERNAL_IDEMPOTENT, EffectClass.EXTERNAL_UNSAFE})
+EXTERNAL_CLASSES = frozenset(
+    {EffectClass.EXTERNAL_IDEMPOTENT, EffectClass.EXTERNAL_UNSAFE, EffectClass.A2A_CALL}
+)
 SUPERSEDED_NOTE = "engine.superseded"
 
 

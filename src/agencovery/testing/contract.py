@@ -156,6 +156,13 @@ class StateContract:
         h.write_intent(RUN, first.generation, "lot-1", "EXTERNAL_IDEMPOTENT", 0)
         ensure(code_of(lambda: h.end(RUN, first.generation, "SUCCEEDED", None)) == "OPEN_INTENT")
 
+    def test_a2a_call_class_is_stored(self) -> None:
+        # Sample: W1 writes the intent for task-1 as A2A_CALL. The end is refused: OPEN_INTENT.
+        h = self.harness
+        first = running(h)
+        h.write_intent(RUN, first.generation, "task-1", "A2A_CALL", 0)
+        ensure(code_of(lambda: h.end(RUN, first.generation, "SUCCEEDED", None)) == "OPEN_INTENT")
+
     def test_end_failed_keeps_open_reserve_as_held_unknown(self) -> None:
         # Sample: Turn-2 holds 20,000. End as FAILED. Check HELD_UNKNOWN 20,000 and open_intents 1.
         h = self.harness

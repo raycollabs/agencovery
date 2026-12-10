@@ -2,6 +2,13 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## 0.3.0rc2 (2026-12-09)
+
+### Added
+
+- Effect class A2A_CALL for a call to another agent. After a crash with no receipt the engine asks the Reconciler. With no answer the run goes to NEEDS_REVIEW (the rule of EXTERNAL_UNSAFE). PostgreSQL migration 0009.
+- Contract tag `agc-contract-v2`. The change is the new effect class. Logs of v1 stay readable.
+
 ## 0.3.0rc1 (2026-12-09)
 
 ### Added

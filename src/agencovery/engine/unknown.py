@@ -127,6 +127,7 @@ def resolve_open_intents(
             EffectClass.MODEL_CALL,
             EffectClass.EXTERNAL_IDEMPOTENT,
             EffectClass.EXTERNAL_UNSAFE,
+            EffectClass.A2A_CALL,
         )
         held = holdable and cls in policy.hold and effect.key not in view.continued
         actor = view.continued_by.get(effect.key) or ENGINE_ACTOR
@@ -134,7 +135,10 @@ def resolve_open_intents(
             if held or effect.reserve_micro_usd > _headroom(lease):
                 return _review(lease, effect, ErrorCode.MODEL_CALL_UNKNOWN)
             _settle(lease, effect, Decision.HELD_UNKNOWN, actor=actor)
-        elif cls == EffectClass.EXTERNAL_UNSAFE and effect.key not in view.continued:
+        elif (
+            cls in (EffectClass.EXTERNAL_UNSAFE, EffectClass.A2A_CALL)
+            and effect.key not in view.continued
+        ):
             found = None if held else _unsafe(lease, effect, reconciler)
             if found is None:
                 return _review(lease, effect, ErrorCode.EFFECT_OUTCOME_UNKNOWN)
