@@ -1,0 +1,173 @@
+import json
+import sys
+import threading
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from examples.batch_jobs.scenario import start_and_kill, statuses
+
+from agencovery.dashboard import make_server
+from agencovery.dashboard.server import DashboardServer
+from agencovery.model import AgencoveryError, ErrorCode
+from agencovery.store.sqlite import SqliteStore
+
+
+def template(root: Path) -> str:
+    # Sample: Root R. Get a worker command line with the placeholders {worker} and {revision}.
+    return (
+        f'"{sys.executable}" -m examples.batch_jobs.worker --root "{root}" --worker {{worker}} '
+        "--revision {revision} --lease 3 --pause 0.1"
+    )
+
+
+@pytest.fixture()
+def served(tmp_path: Path) -> Iterator[tuple[DashboardServer, Path]]:
+    # Sample: Make 10 runs with 5 crashed. Serve them on a free loopback port.
+    start_and_kill(tmp_path, lambda _line: None)
+    server = make_server(
+        "127.0.0.1",
+        0,
+        lambda: SqliteStore(str(tmp_path / "agc.db")),
+        "T-JOBS",
+        template(tmp_path),
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server, tmp_path
+    server.shutdown()
+    server.stop_workers()
+    server.server_close()
+
+
+def url(server: DashboardServer, path: str) -> str:
+    return f"http://127.0.0.1:{server.server_address[1]}{path}"
+
+
+def post(
+    server: DashboardServer, body: dict[str, str], header: bool = True
+) -> tuple[int, dict[str, str]]:
+    # Sample: POST {"run_id": "R-1"} with the client header. Get the status code and the JSON.
+    request = urllib.request.Request(  # noqa: S310
+        url(server, "/api/recover"),
+        data=json.dumps(body).encode(),
+        method="POST",
+        headers={"X-Agencovery": "1"} if header else {},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as reply:  # noqa: S310
+            return reply.status, json.loads(reply.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+class TestDashboard:
+    def test_runs_json(self, served: tuple[DashboardServer, Path]) -> None:
+        # Sample: GET /api/runs. Get 10 runs. 5 show CRASHED with percent 20, 30, 50, 80, 90.
+        server, _root = served
+        import time
+
+        time.sleep(4)
+        with urllib.request.urlopen(url(server, "/api/runs"), timeout=10) as reply:  # noqa: S310
+            runs = json.loads(reply.read())["runs"]
+        assert len(runs) == 10
+        crashed = [r for r in runs if r["health"] == "CRASHED"]
+        assert sorted(r["percent"] for r in crashed) == [20, 30, 50, 80, 90]
+
+    def test_recover_endpoint_finishes_only_chosen_run(
+        self, served: tuple[DashboardServer, Path]
+    ) -> None:
+        # Sample: Recover job 6 only. Job 6 ends SUCCEEDED. Jobs 2, 4, 8, 10 stay CRASHED.
+        import time
+
+        server, root = served
+        time.sleep(4)
+        chosen = next(s for s in statuses(root) if s.code_revision.endswith("06"))
+        code, body = post(server, {"run_id": chosen.run_id})
+        assert code == 202, body
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline:
+            now = {s.code_revision[-2:]: s.health for s in statuses(root)}
+            if now["06"] == "DONE":
+                break
+            time.sleep(0.5)
+        assert now["06"] == "DONE"
+        assert [k for k, v in now.items() if v == "CRASHED"] == ["02", "04", "08", "10"]
+
+    def test_recover_live_run_refused(self, served: tuple[DashboardServer, Path]) -> None:
+        # Sample: Job 1 is DONE. Recover returns 409 with RUN_NOT_RECOVERABLE.
+        server, root = served
+        done = next(s for s in statuses(root) if s.health == "DONE")
+        code, body = post(server, {"run_id": done.run_id})
+        assert code == 409
+        assert "RUN_NOT_RECOVERABLE" in body["error"]
+
+    def test_post_without_client_header_refused(self, served: tuple[DashboardServer, Path]) -> None:
+        # Sample: A POST with no X-Agencovery header gets 403. No worker starts.
+        server, _root = served
+        code, _body = post(server, {"run_id": "x"}, header=False)
+        assert code == 403
+        assert server.started == []
+
+    def test_bind_loopback_only(self, tmp_path: Path) -> None:
+        # Sample: Bind 0.0.0.0. Raise BAD_ARGUMENT.
+        with pytest.raises(AgencoveryError) as caught:
+            make_server("0.0.0.0", 0, lambda: SqliteStore(str(tmp_path / "x.db")), "T-JOBS", "x")  # noqa: S104
+        assert caught.value.code == ErrorCode.BAD_ARGUMENT
+
+    def test_wrong_host_header_refused(self, served: tuple[DashboardServer, Path]) -> None:
+        # Sample: A request with Host "evil.example" gets 403.
+        server, _root = served
+        request = urllib.request.Request(  # noqa: S310
+            url(server, "/api/runs"), headers={"Host": "evil.example"}
+        )
+        with pytest.raises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request, timeout=10)  # noqa: S310
+        assert caught.value.code == 403
+
+
+class TestBadWorkerCommand:
+    def test_missing_program_gives_500_with_message(
+        self, served: tuple[DashboardServer, Path]
+    ) -> None:
+        # Sample: The template names a missing program. Recover returns 500 and a message.
+        import time
+
+        server, root = served
+        time.sleep(4)
+        server.worker_template = "/no/such/program --job {revision}"
+        crashed = next(s for s in statuses(root) if s.health == "CRASHED")
+        code, body = post(server, {"run_id": crashed.run_id})
+        assert code == 500
+        assert "cannot start worker" in body["error"]
+
+
+class TestRecoverAll:
+    def test_recover_all_finishes_every_crashed_run_within_cap(
+        self, served: tuple[DashboardServer, Path]
+    ) -> None:
+        # Sample: 5 runs CRASHED, cap 2. Recover all queues 5. At most 2 run at once. All end DONE.
+        import time
+
+        server, root = served
+        server.max_parallel = 2
+        time.sleep(4)
+        request = urllib.request.Request(  # noqa: S310
+            url(server, "/api/recover_all"),
+            data=b"{}",
+            method="POST",
+            headers={"X-Agencovery": "1"},
+        )
+        with urllib.request.urlopen(request, timeout=10) as reply:  # noqa: S310
+            assert json.loads(reply.read())["queued"] == 5
+        peak = 0
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            peak = max(peak, sum(p.poll() is None for p in server.started))
+            if all(s.health == "DONE" for s in statuses(root)):
+                break
+            time.sleep(0.2)
+        assert all(s.health == "DONE" for s in statuses(root))
+        assert peak <= 2

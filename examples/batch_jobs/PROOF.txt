@@ -1,0 +1,32 @@
+Proof run 2026-12-11T00:18Z, commit 7c66115 plus working tree
+Work folder: <work-folder>
+Started 10 workers. They book 10 steps each.
+Killed 5 workers at [20, 30, 50, 80, 90] percent.
+Waited 4 s. The leases of the killed workers have ended.
+After the kills
+  job  health       state       progress  gen  resumes  last event
+  01   DONE         SUCCEEDED   100%      1    0        ENDED
+  02   CRASHED      RUNNING     20%       1    0        NOTE
+  03   DONE         SUCCEEDED   100%      1    0        ENDED
+  04   CRASHED      RUNNING     30%       1    0        NOTE
+  05   DONE         SUCCEEDED   100%      1    0        ENDED
+  06   CRASHED      RUNNING     50%       1    0        NOTE
+  07   DONE         SUCCEEDED   100%      1    0        ENDED
+  08   CRASHED      RUNNING     80%       1    0        NOTE
+  09   DONE         SUCCEEDED   100%      1    0        ENDED
+  10   CRASHED      RUNNING     90%       1    0        NOTE
+Started 5 recovery workers.
+After the recovery
+  job  health       state       progress  gen  resumes  last event
+  01   DONE         SUCCEEDED   100%      1    0        ENDED
+  02   DONE         SUCCEEDED   100%      2    1        ENDED
+  03   DONE         SUCCEEDED   100%      1    0        ENDED
+  04   DONE         SUCCEEDED   100%      2    1        ENDED
+  05   DONE         SUCCEEDED   100%      1    0        ENDED
+  06   DONE         SUCCEEDED   100%      2    1        ENDED
+  07   DONE         SUCCEEDED   100%      1    0        ENDED
+  08   DONE         SUCCEEDED   100%      2    1        ENDED
+  09   DONE         SUCCEEDED   100%      1    0        ENDED
+  10   DONE         SUCCEEDED   100%      2    1        ENDED
+Ledger rows: 100. Expected: 100.
+Result: all jobs finished, 0 duplicate bookings

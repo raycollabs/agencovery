@@ -5,7 +5,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / ".github" / "scripts"
 PY = sys.executable
-NO_TESTS_COLLECTED = 5
 
 CHECKS: list[tuple[str, list[str]]] = [
     ("lint", [PY, "-m", "ruff", "check", "."]),
@@ -19,9 +18,9 @@ CHECKS: list[tuple[str, list[str]]] = [
 
 
 def run(name: str, command: list[str]) -> bool:
-    # Sample: Run "tests" with no test files. Get exit code 5. Return True.
+    # Sample: Run "tests" with no test files. Get exit code 5. Return False. Only code 0 passes.
     code = subprocess.run(command, cwd=ROOT, check=False).returncode
-    passed = code == 0 or (name == "tests" and code == NO_TESTS_COLLECTED)
+    passed = code == 0
     print(f"[{'PASS' if passed else 'FAIL'}] {name} (exit {code})", flush=True)
     return passed
 

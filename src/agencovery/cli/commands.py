@@ -1,10 +1,13 @@
 import json
+import shlex
 import sqlite3
+import subprocess
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from agencovery.engine.status import RunStatus, check_recoverable, describe_run
 from agencovery.engine.sweep import BlobEntry, sweep
 from agencovery.engine.unknown import resolve_review
 from agencovery.model import AgencoveryError, Decision, ErrorCode, RunState
@@ -182,4 +185,62 @@ def run_sweep(
         out(f"mismatch {line}")
     for run_id, count in report.open_intents_in_ended_runs:
         out(f"open_intents {run_id} count={count}")
+    return 0
+
+
+def format_status(item: RunStatus) -> str:
+    # Sample: Run J-5 at 50 percent with a dead lease. Print "J-5 CRASHED RUNNING 50%".
+    percent = "unknown" if item.progress is None else f"{item.progress.percent}%"
+    return (
+        f"{item.run_id} {item.health} {item.state} {percent} "
+        f"gen={item.generation} resumes={item.resumes} open_effects={item.effects_open}"
+    )
+
+
+def run_status(store: RunStore, tenant: str | None, out: Out) -> int:
+    # Sample: List 10 runs. Print one line each with health, state and percent.
+    now = datetime.now(UTC)
+    for who, run_id in run_pairs(store, tenant, [], True):
+        out(format_status(describe_run(store, who, run_id, now)))
+    return 0
+
+
+def worker_command(template: str, item: RunStatus) -> list[str]:
+    # Sample: Template "python w.py --job {revision}" and revision rev-job-04. Get 4 words.
+    fields = {
+        "run_id": item.run_id,
+        "tenant": item.tenant,
+        "revision": item.code_revision,
+        "generation": str(item.generation + 1),
+        "worker": f"R{item.generation + 1}-{item.run_id[-6:]}",
+    }
+    return [word.format(**fields) for word in shlex.split(template)]
+
+
+def run_recover(store: RunStore, tenant: str, run_id: str, template: str, out: Out) -> int:
+    # Sample: Run J-5 is CRASHED. Start the worker from the template. Print its command.
+    # Sample: Run J-3 has a live lease. Raise RUN_NOT_RECOVERABLE. Start no process.
+    item = describe_run(store, tenant, run_id, datetime.now(UTC))
+    check_recoverable(item)
+    command = worker_command(template, item)
+    subprocess.Popen(command)  # noqa: S603
+    out(f"recovery started for {run_id}: {' '.join(command)}")
+    return 0
+
+
+def run_dashboard(
+    url: str, tenant: str, template: str, port: int, max_parallel: int, out: Out
+) -> int:
+    # Sample: Start the page on 127.0.0.1 port 8765 for tenant T-JOBS. Stop with Ctrl+C.
+    from agencovery.dashboard import make_server
+
+    server = make_server("127.0.0.1", port, lambda: open_store(url), tenant, template, max_parallel)
+    out(f"dashboard: http://127.0.0.1:{server.server_address[1]}/ (Ctrl+C stops it)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        out("dashboard stopped")
+    finally:
+        server.stop_workers()
+        server.server_close()
     return 0

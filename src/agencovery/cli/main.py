@@ -28,6 +28,17 @@ def parser() -> argparse.ArgumentParser:
     one = add("inspect")
     one.add_argument("--tenant", required=True)
     one.add_argument("run_id")
+    one = add("status")
+    one.add_argument("--tenant")
+    one = add("recover")
+    one.add_argument("--tenant", required=True)
+    one.add_argument("--run", required=True)
+    one.add_argument("--worker-cmd", required=True, dest="worker_cmd")
+    one = add("dashboard")
+    one.add_argument("--tenant", required=True)
+    one.add_argument("--worker-cmd", required=True, dest="worker_cmd")
+    one.add_argument("--port", type=int, default=8765)
+    one.add_argument("--max-parallel", type=int, default=8, dest="max_parallel")
     one = add("resolve")
     one.add_argument("--tenant", required=True)
     one.add_argument("--run", required=True)
@@ -85,6 +96,14 @@ def main(argv: list[str] | None = None, out: Callable[[str], None] = print) -> i
         store = commands.open_store(args.store)
         if args.command == "runs":
             return commands.run_runs(store, args.tenant, args.run_ids, args.every, out)
+        if args.command == "dashboard":
+            return commands.run_dashboard(
+                args.store, args.tenant, args.worker_cmd, args.port, args.max_parallel, out
+            )
+        if args.command == "status":
+            return commands.run_status(store, args.tenant, out)
+        if args.command == "recover":
+            return commands.run_recover(store, args.tenant, args.run, args.worker_cmd, out)
         if args.command == "inspect":
             return commands.run_inspect(store, args.tenant, args.run_id, out)
         if args.command == "resolve":

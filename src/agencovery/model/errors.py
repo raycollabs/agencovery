@@ -43,6 +43,7 @@ class ErrorCode(StrEnum):
     ARCHIVE_DIGEST_MISMATCH = auto()
     STALE_DECISION = auto()
     REPLAY_DIVERGED = auto()
+    RUN_NOT_RECOVERABLE = auto()
 
 
 class AgencoveryError(Exception):

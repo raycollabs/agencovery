@@ -4,7 +4,7 @@ Agencovery is a Python library that gives crash recovery to AI agent runs. A run
 
 ## Status
 
-- Version: 0.0.0.dev0. Pre-alpha. The phase 1 code is complete and reviewed. It is not released.
+- Version: 0.3.0rc3. Pre-alpha release candidate. It is not released.
 - No package is published. This repository is private.
 - The API can change without notice.
 - Facts about other tools in `docs/comparison.md` are UNVERIFIED.

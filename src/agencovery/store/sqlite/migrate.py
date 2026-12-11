@@ -1,10 +1,12 @@
 import sqlite3
+import time
 from pathlib import Path
 
 from agencovery.model import AgencoveryError, ErrorCode
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 BUSY_SECONDS = 30.0
+RETRY_SECONDS = 0.05
 
 
 def connect(path: str) -> sqlite3.Connection:
@@ -13,12 +15,25 @@ def connect(path: str) -> sqlite3.Connection:
         conn = sqlite3.connect(
             path, timeout=BUSY_SECONDS, isolation_level=None, check_same_thread=False
         )
-        conn.execute("PRAGMA journal_mode = WAL")
+        _wal(conn)
         conn.execute("PRAGMA synchronous = FULL")
         conn.execute("PRAGMA foreign_keys = ON")
     except sqlite3.Error as error:
         raise AgencoveryError(ErrorCode.STORE_UNAVAILABLE, type(error).__name__) from error
     return conn
+
+
+def _wal(conn: sqlite3.Connection) -> None:
+    # Sample: 8 processes open a new file. Each retries the WAL switch while locked. All succeed.
+    deadline = time.monotonic() + BUSY_SECONDS
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode = WAL")
+            return
+        except sqlite3.OperationalError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(RETRY_SECONDS)
 
 
 def _files() -> list[tuple[int, Path]]:

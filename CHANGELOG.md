@@ -2,6 +2,20 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## 0.3.0rc3 (2026-12-10)
+
+### Added
+
+- Progress notes (`record_progress`, `progress_of`) and run status with a health value (DONE, WORKING, CRASHED, NOT_STARTED, NEEDS_REVIEW, STOPPED).
+- CLI commands `status`, `recover` and `dashboard`. The dashboard is a local page on 127.0.0.1 with a Recover button for crashed runs.
+- Error code RUN_NOT_RECOVERABLE.
+- Example `examples/batch_jobs`: 10 runs, 5 kills at 20, 30, 50, 80 and 90 percent, recovery, ledger check.
+- No migration. Contract tag stays `agc-contract-v2`.
+
+### Changed
+
+- `run_checks.py` now fails when no test is collected.
+
 ## 0.3.0rc2 (2026-12-09)
 
 ### Added

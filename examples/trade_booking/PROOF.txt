@@ -1,0 +1,32 @@
+Proof run 2026-12-11T00:18Z, commit 7c66115 plus working tree
+Demo folder: <demo-folder> (lease 3 s)
+W1 booked lot-1 at the broker and was killed before the receipt.
+Timeline
+    1 g0 RUN_CREATED -
+    2 g1 CLAIMED -
+    3 g1 NOTE -
+    4 g1 EFFECT_INTENT 13d26009
+    5 g1 EFFECT_RECEIPT 13d26009
+    6 g1 EFFECT_INTENT 27cd1ede
+    7 g1 EFFECT_RECEIPT 27cd1ede
+    8 g1 EFFECT_INTENT e2069df1
+    9 g1 EFFECT_RECEIPT e2069df1
+   10 g1 CHECKPOINT -
+   11 g1 EFFECT_INTENT bde23269
+   12 g1 LEASE_EXPIRED -
+   13 g2 CLAIMED -
+   14 g2 RESTORED -
+   15 g2 EFFECT_RESOLVED bde23269
+   16 g2 RESUMED -
+   17 g2 EFFECT_INTENT bde23269
+   18 g2 EFFECT_RECEIPT bde23269
+   19 g2 CHECKPOINT -
+   20 g2 EFFECT_INTENT 1cd4a456
+   21 g2 EFFECT_RECEIPT 1cd4a456
+   22 g2 EFFECT_INTENT b9b82caf
+   23 g2 EFFECT_RECEIPT b9b82caf
+   24 g2 ENDED -
+Run state: SUCCEEDED after 1 resume
+Broker ledger: 2 bookings
+Result: 2 bookings, not 3. USD 0. No model call.
+Time: 3.6 s

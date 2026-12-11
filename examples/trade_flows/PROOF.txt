@@ -1,0 +1,21 @@
+Proof run 2026-12-11T00:18Z, commit 7c66115 plus working tree
+--- WITH Agencovery
+Mode: WITH Agencovery. Work folder: <work-folder>
+Kills: {'kafka': 2, 'outbox': 2}
+Trades: 40. Broker rows: 40. Distinct trades booked: 40.
+Trades with status BOOKED: 40
+Kafka offset: 20 of 20.
+Outbox PUBLISHED: 20 of 20.
+Duplicate bookings: 0
+Agencovery store: sqlite:///<work-folder>/agc.db  tenant T-TRADING
+Result: each trade booked once
+--- NAIVE (expect duplicates, exit 1)
+Mode: NAIVE (no Agencovery). Work folder: <work-folder>
+Kills: {'kafka': 2, 'outbox': 2}
+Trades: 40. Broker rows: 44. Distinct trades booked: 40.
+Trades with status BOOKED: 40
+Kafka offset: 20 of 20.
+Outbox PUBLISHED: 20 of 20.
+Duplicate bookings: 4
+Agencovery store: sqlite:///<work-folder>/agc.db  tenant T-TRADING
+Result: DUPLICATES or MISSING

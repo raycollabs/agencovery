@@ -1,0 +1,28 @@
+Proof run 2026-12-11T00:17Z, commit 7c66115 plus working tree
+--- run 1
+Mode: WITH Agencovery. Work folder: <work-folder>
+Kills: {'kafka': 2}
+Trades: 20. Broker rows: 20. Distinct trades booked: 20.
+Trades with status BOOKED: 20
+Kafka offset: 20 of 20.
+Duplicate bookings: 0
+Agencovery store: sqlite:///<work-folder>/agc.db  tenant T-TRADING
+Result: each trade booked once
+--- run 2
+Mode: WITH Agencovery. Work folder: <work-folder>
+Kills: {'kafka': 2}
+Trades: 20. Broker rows: 20. Distinct trades booked: 20.
+Trades with status BOOKED: 20
+Kafka offset: 20 of 20.
+Duplicate bookings: 0
+Agencovery store: sqlite:///<work-folder>/agc.db  tenant T-TRADING
+Result: each trade booked once
+--- run 3
+Mode: WITH Agencovery. Work folder: <work-folder>
+Kills: {'kafka': 2}
+Trades: 20. Broker rows: 20. Distinct trades booked: 20.
+Trades with status BOOKED: 20
+Kafka offset: 20 of 20.
+Duplicate bookings: 0
+Agencovery store: sqlite:///<work-folder>/agc.db  tenant T-TRADING
+Result: each trade booked once
