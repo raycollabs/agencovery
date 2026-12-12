@@ -13,12 +13,13 @@ from urllib.parse import parse_qs, urlparse
 from agencovery.cli.commands import worker_command
 from agencovery.dashboard.page import PAGE
 from agencovery.engine.status import RunStatus, check_recoverable, describe_run
-from agencovery.model import AgencoveryError, ErrorCode
+from agencovery.model import AgencoveryError, Decision, ErrorCode
 from agencovery.ports import RunStore
 
 MAX_BODY = 4096
 DEFAULT_PARALLEL = 8
 CLIENT_HEADER = "X-Agencovery"
+DECISIONS = ("NOT_HAPPENED", "HAPPENED", "STOP")
 
 
 def _plain(item: RunStatus) -> dict[str, Any]:
@@ -49,12 +50,14 @@ class DashboardServer(ThreadingHTTPServer):
         tenant: str,
         worker_template: str,
         max_parallel: int = DEFAULT_PARALLEL,
+        operator: str = "O-DASH",
     ) -> None:
         # Sample: Bind 127.0.0.1 port 8765. Bind 0.0.0.0 and raise BAD_ARGUMENT.
         if not ipaddress.ip_address(host).is_loopback:
             raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "dashboard binds to loopback only")
         self.store_factory = store_factory
         self.tenant = tenant
+        self.operator = operator
         self.worker_template = worker_template
         self.started: list[subprocess.Popen[bytes]] = []
         self.lock = threading.Lock()
@@ -153,6 +156,9 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
             elif url.path == "/api/runs":
                 self._json(200, {"runs": self._runs(store), "queued": len(self.server.queue)})
+            elif url.path == "/api/review":
+                run_id = parse_qs(url.query).get("id", [""])[0]
+                self._json(200, self._review(store, run_id))
             elif url.path == "/api/run":
                 run_id = parse_qs(url.query).get("id", [""])[0]
                 self._json(200, self._timeline(store, run_id))
@@ -168,7 +174,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._host_ok() or self.headers.get(CLIENT_HEADER) != "1":
             self._json(403, {"error": "forbidden"})
             return
-        if self.path not in ("/api/recover", "/api/recover_all"):
+        if self.path not in ("/api/recover", "/api/recover_all", "/api/resolve"):
             self._json(404, {"error": "not found"})
             return
         size = int(self.headers.get("Content-Length") or 0)
@@ -185,6 +191,9 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(size) or b"{}")
             run_id = str(body.get("run_id", ""))
+            if self.path == "/api/resolve":
+                self._json(200, self._resolve(store, run_id, body))
+                return
             with self.server.lock:
                 worker = self.server.start_one(store, run_id)
             self._json(202, {"started": run_id, "worker": worker})
@@ -199,6 +208,36 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(409 if isinstance(error, AgencoveryError) else 400, {"error": detail})
         finally:
             store.close()  # type: ignore[attr-defined]
+
+    def _review_key(self, store: RunStore, run_id: str) -> str:
+        # Sample: Run J-3 has NEEDS_REVIEW for key K1. Get K1. A run without it raises NOT_FOUND.
+        events = store.read_events(run_id, tenant=self.server.tenant)
+        marks = [e for e in events if e.kind == "NEEDS_REVIEW" and e.effect_key]
+        if not marks:
+            raise AgencoveryError(ErrorCode.NOT_FOUND, "no review mark")
+        return str(marks[-1].effect_key)
+
+    def _review(self, store: RunStore, run_id: str) -> dict[str, Any]:
+        # Sample: Run J-3 waits for review. Get the effect key and the 3 allowed decisions.
+        return {"effect_key": self._review_key(store, run_id), "decisions": list(DECISIONS)}
+
+    def _resolve(self, store: RunStore, run_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        # Sample: Decision NOT_HAPPENED on run J-3 gives state PENDING. Decision FOO gives 409.
+        decision = str(body.get("decision", ""))
+        if decision not in DECISIONS:
+            raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "decision")
+        digest = body.get("result_digest") or None
+        key = self._review_key(store, run_id)
+        store.resolve_review(
+            run_id,
+            tenant=self.server.tenant,
+            effect_key=key,
+            decision=Decision(decision),
+            actor=self.server.operator,
+            evidence_digest=None,
+            result_digest=str(digest) if digest else None,
+        )
+        return {"resolved": run_id, "decision": decision}
 
     def _runs(self, store: RunStore) -> list[dict[str, Any]]:
         # Sample: Ten runs in the store give ten dicts in job order.
@@ -230,6 +269,9 @@ def make_server(
     tenant: str,
     worker_template: str,
     max_parallel: int = DEFAULT_PARALLEL,
+    operator: str = "O-DASH",
 ) -> DashboardServer:
     # Sample: Make the server for tenant T-JOBS on 127.0.0.1 port 0. Read its real port.
-    return DashboardServer(host, port, store_factory, tenant, worker_template, max_parallel)
+    return DashboardServer(
+        host, port, store_factory, tenant, worker_template, max_parallel, operator
+    )

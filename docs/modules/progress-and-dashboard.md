@@ -49,3 +49,11 @@ The library cannot run your workload. The template is the command that starts yo
 
 1. `python -m examples.batch_jobs.scenario` runs 10 jobs, kills 5 at 20, 30, 50, 80 and 90 percent, recovers them, and checks 100 bookings.
 2. `python -m examples.batch_jobs.scenario --hold` stops after the kills and prints the dashboard command. Open the page. Select a crashed run. Press Recover.
+
+## Resolve a run that needs review
+
+A run with health NEEDS_REVIEW has a Resolve button. The button asks for one decision: NOT_HAPPENED, HAPPENED or STOP. HAPPENED also asks for the result digest. The dashboard sends the decision as the operator `O-DASH`. The operator must differ from the requester and the principal of the run.
+
+After NOT_HAPPENED or HAPPENED, the run goes to PENDING. Then press Recover. After STOP, the run ends as FAILED.
+
+The endpoints are `GET /api/review?id=` and `POST /api/resolve`. The POST needs the `X-Agencovery: 1` header.

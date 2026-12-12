@@ -16,7 +16,7 @@ The scripted model returns fixed replies. The fake broker is a SQLite file.
 | Log bytes for each effect | `bench/overhead.py` |
 | Share of wall time in model calls | Scripted delay of 800 ms for each call |
 
-PostgreSQL is not built yet. The result file says `NOT_BUILT:store.postgres`.
+PostgreSQL runs when `AGENCOVERY_TEST_PG_DSN` is set. Without it the result file says `SKIPPED:no AGENCOVERY_TEST_PG_DSN`.
 The benchmark publishes no number for other products.
 
 ## Inputs

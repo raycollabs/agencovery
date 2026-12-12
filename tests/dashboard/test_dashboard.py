@@ -171,3 +171,76 @@ class TestRecoverAll:
             time.sleep(0.2)
         assert all(s.health == "DONE" for s in statuses(root))
         assert peak <= 2
+
+
+def review_server(tmp_path: Path) -> tuple[DashboardServer, str]:
+    # Sample: Run R-1 holds an unsafe effect with an unknown outcome. The dashboard serves it.
+    from agencovery.model import EffectClass, RecoveryPolicy, digest_of, effect_key_for
+
+    store = SqliteStore(str(tmp_path / "agc.db"))
+    run_id = store.create_run(
+        tenant="T-JOBS",
+        request_key="B-1",
+        spec_digest=digest_of("S-TRADE-CASH"),
+        pins={"model": "deepseek-flash"},
+        code_revision="rev-a1",
+        max_micro_usd=10**9,
+        requester="U-ANA",
+        principal="A-BOOKER",
+        recovery_policy=RecoveryPolicy.ON,
+    )
+    claim = store.claim(worker="W1", code_revisions=["rev-a1"], lease_seconds=60)
+    key = effect_key_for(run_id, 0, "email-1")
+    store.write_intent(
+        run_id,
+        claim.run.generation,
+        tenant="T-JOBS",
+        effect_key=key,
+        attempt=1,
+        safety_class=EffectClass.EXTERNAL_UNSAFE,
+        request_digest=digest_of({"mail": 1}),
+        request_payload_digest=None,
+        reserve_micro_usd=0,
+    )
+    store.mark_review(
+        run_id,
+        claim.run.generation,
+        tenant="T-JOBS",
+        effect_key=key,
+        code=ErrorCode.EFFECT_OUTCOME_UNKNOWN,
+    )
+    store.close()
+    server = make_server(
+        "127.0.0.1", 0, lambda: SqliteStore(str(tmp_path / "agc.db")), "T-JOBS", "x"
+    )
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, run_id
+
+
+class TestResolve:
+    def test_resolve_stop_ends_the_run_and_bad_decision_is_refused(self, tmp_path: Path) -> None:
+        # Sample: Run R-1 needs review. FOO gives 409. STOP gives 200 and state FAILED.
+        server, run_id = review_server(tmp_path)
+        try:
+
+            def send(decision: str) -> tuple[int, dict[str, str]]:
+                request = urllib.request.Request(  # noqa: S310
+                    url(server, "/api/resolve"),
+                    data=json.dumps({"run_id": run_id, "decision": decision}).encode(),
+                    method="POST",
+                    headers={"X-Agencovery": "1"},
+                )
+                try:
+                    with urllib.request.urlopen(request, timeout=10) as reply:  # noqa: S310
+                        return reply.status, json.loads(reply.read())
+                except urllib.error.HTTPError as error:
+                    return error.code, json.loads(error.read())
+
+            assert send("FOO")[0] == 409
+            assert send("STOP")[0] == 200
+            store = SqliteStore(str(tmp_path / "agc.db"))
+            assert store.get_run(run_id, tenant="T-JOBS").state.value == "FAILED"
+            store.close()
+        finally:
+            server.shutdown()
+            server.server_close()

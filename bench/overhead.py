@@ -32,17 +32,33 @@ TENANT = "T-ACME"
 STORES = ("memory", "sqlite")
 COLUMNS = ("store", "effect", "intent_us", "receipt_us")
 MODEL_DELAY_MS = 800
+PG_DSN = "AGENCOVERY_TEST_PG_DSN"
 
 
 def open_store(kind: str, folder: Path) -> Any:
     # Sample: Open sqlite in a folder. Get a store with a frozen clock at 10:00:00.
     if kind == "sqlite":
         return SqliteStore(str(folder / "agc.db"), clock=lambda: BASE)
+    if kind == "postgres":
+        from agencovery.store.postgres import PostgresStore
+
+        return PostgresStore(os.environ[PG_DSN], schema=f"agc_ovh_{os.getpid()}")
     return MemoryStore(clock=lambda: BASE)
+
+
+def store_kinds() -> tuple[str, ...]:
+    # Sample: Set the PostgreSQL test DSN. Get memory, sqlite and postgres. Without it get two.
+    return (*STORES, "postgres") if os.environ.get(PG_DSN) else STORES
 
 
 def measure(kind: str, effects: int, folder: Path) -> list[dict[str, Any]]:
     # Sample: Write 200 effects of lot-1. Time each intent and each receipt. Get 200 rows.
+    schema = f"agc_ovh_{os.getpid()}"
+    if kind == "postgres":
+        import psycopg
+
+        with psycopg.connect(os.environ[PG_DSN], autocommit=True) as admin:
+            admin.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
     store = open_store(kind, folder)
     try:
         run_id = store.create_run(
@@ -102,8 +118,13 @@ def measure(kind: str, effects: int, folder: Path) -> list[dict[str, Any]]:
         rows[0]["log_bytes_total"] = size
         return rows
     finally:
-        if kind == "sqlite":
+        if kind in ("sqlite", "postgres"):
             store.close()
+        if kind == "postgres":
+            import psycopg
+
+            with psycopg.connect(os.environ[PG_DSN], autocommit=True) as admin:
+                admin.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
 
 
 def summarize(rows: list[dict[str, Any]], effects: int) -> dict[str, Any]:
@@ -149,7 +170,7 @@ def environment() -> dict[str, Any]:
         "system": f"{platform.system()} {platform.release()}",
         "machine": platform.machine(),
         "cpus": os.cpu_count(),
-        "postgres": "NOT_BUILT:store.postgres",
+        "postgres": "measured" if os.environ.get(PG_DSN) else "SKIPPED:no AGENCOVERY_TEST_PG_DSN",
     }
 
 
@@ -161,7 +182,7 @@ def run_overhead(out: Path, effects: int, commit: str) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     summary: dict[str, Any] = {}
     try:
-        for kind in STORES:
+        for kind in store_kinds():
             folder = work / kind
             folder.mkdir()
             part = measure(kind, effects, folder)

@@ -32,7 +32,8 @@ async function load(){
     const p=x.percent===null?'unknown':x.percent+'%';
     const w=x.percent===null?0:x.percent;
     const b=x.health==='CRASHED'?'<button onclick="rec(\\''+x.run_id+
-      '\\')">Recover</button>':'';
+      '\\')">Recover</button>':x.health==='NEEDS_REVIEW'?'<button onclick="res(\\''+x.run_id+
+      '\\')">Resolve</button>':'';
     return '<tr><td><a href="#" onclick="tl(\\''+x.run_id+'\\');return false">'+x.run_id.slice(-8)+
     '</a></td><td>'+x.code_revision+'</td><td class="'+x.health+'">'+x.health+'</td><td>'+x.state+
     '</td><td><div class="bar"><span style="width:'+w+'%"></span></div>'+p+'</td><td>'+x.generation+
@@ -44,6 +45,18 @@ async function rec(id){
   let d={};try{d=await r.json();}catch(e){d={error:'no reply'};}
   document.getElementById('msg').textContent=
     r.ok?'Recovery started for '+id.slice(-8):'Error: '+d.error;
+  load();
+}
+async function res(id){
+  const v=prompt('Decision for the open effect: NOT_HAPPENED, HAPPENED or STOP');
+  if(!v)return;
+  let g=null;
+  if(v==='HAPPENED'){g=prompt('Result digest of the effect');if(!g)return;}
+  const r=await fetch('/api/resolve',{method:'POST',headers:H,
+    body:JSON.stringify({run_id:id,decision:v,result_digest:g})});
+  let d={};try{d=await r.json();}catch(e){d={error:'no reply'};}
+  document.getElementById('msg').textContent=
+    r.ok?'Resolved '+id.slice(-8)+' as '+v:'Error: '+d.error;
   load();
 }
 async function recAll(){

@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import csv
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -15,8 +16,11 @@ FORBIDDEN = ("socket", "urllib", "http", "requests", "httpx", "openai", "anthrop
 
 
 class OverheadTests:
-    def test_overhead_writes_raw_csv_and_json_with_commit(self, tmp_path: Path) -> None:
+    def test_overhead_writes_raw_csv_and_json_with_commit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         # Sample: Write 20 effects on 2 stores. The CSV has 40 rows. The JSON names commit c0ffee.
+        monkeypatch.delenv("AGENCOVERY_TEST_PG_DSN", raising=False)
         body = run_overhead(tmp_path, 20, "c0ffee")
         with (tmp_path / "overhead.csv").open(encoding="utf-8", newline="") as handle:
             rows = list(csv.DictReader(handle))
@@ -25,7 +29,7 @@ class OverheadTests:
         saved = json.loads((tmp_path / "overhead.json").read_text(encoding="utf-8"))
         assert saved["commit"] == "c0ffee" == body["commit"]
         assert set(saved["stores"]) == {"memory", "sqlite"}
-        assert saved["environment"]["postgres"] == "NOT_BUILT:store.postgres"
+        assert saved["environment"]["postgres"].startswith("SKIPPED")
         assert list(tmp_path.glob("agc-overhead-*")) == []
 
     @pytest.mark.parametrize("kind", ["memory", "sqlite"])
@@ -90,3 +94,13 @@ class BenchmarkTests:
         assert "python -m bench.benchmark" in text
         assert "within 20%" in text
         assert "no number for other products" in text
+
+
+class OverheadPostgresTests:
+    def test_overhead_adds_postgres_when_the_test_server_is_set(self, tmp_path: Path) -> None:
+        # Sample: Set the test DSN. Write 10 effects. The JSON has 3 stores with postgres measured.
+        if not os.environ.get("AGENCOVERY_TEST_PG_DSN"):
+            pytest.skip("no PostgreSQL test server")
+        body = run_overhead(tmp_path, 10, "c0ffee")
+        assert set(body["stores"]) == {"memory", "sqlite", "postgres"}
+        assert body["environment"]["postgres"] == "measured"

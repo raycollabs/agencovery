@@ -1,0 +1,125 @@
+{
+  "clean_head": "1287d1f07dbe3adc8f498ff367de1c2c7f37a464",
+  "counts": {
+    "needs_approval": 0
+  },
+  "digest": "50d9357424ecdd0da94efe61ccb06b886e9b02f202b5b50c95f507aebf8cd646",
+  "findings": [],
+  "licences": [
+    {
+      "licence": "LGPL-3.0-only",
+      "name": "psycopg",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "langgraph",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "deepagents",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "langchain-core",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "mcp",
+      "status": "OK"
+    },
+    {
+      "licence": "UNKNOWN",
+      "name": "boto3",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "pytest",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "ruff",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "mypy",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "ast-serialize",
+      "status": "OK"
+    },
+    {
+      "licence": "UNKNOWN",
+      "name": "colorama",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "iniconfig",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "librt",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "mypy",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "mypy-extensions",
+      "status": "OK"
+    },
+    {
+      "licence": "Apache-2.0 OR BSD-2-Clause",
+      "name": "packaging",
+      "status": "OK"
+    },
+    {
+      "licence": "UNKNOWN",
+      "name": "pathspec",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "pluggy",
+      "status": "OK"
+    },
+    {
+      "licence": "BSD-2-Clause",
+      "name": "pygments",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "pytest",
+      "status": "OK"
+    },
+    {
+      "licence": "MIT",
+      "name": "ruff",
+      "status": "OK"
+    },
+    {
+      "licence": "PSF-2.0",
+      "name": "typing-extensions",
+      "status": "OK"
+    }
+  ],
+  "source_commit": "808ed2cff99c20f434d803d0ee0069baaeafb949",
+  "tool": {
+    "git": "git version 2.51.0.windows.1",
+    "python": "3.13.7"
+  }
+}

@@ -2,6 +2,14 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## 0.3.0rc4 (2026-12-12)
+
+### Added
+
+- The overhead benchmark measures PostgreSQL when `AGENCOVERY_TEST_PG_DSN` is set.
+- The dashboard has a Resolve button for runs in NEEDS_REVIEW (NOT_HAPPENED, HAPPENED or STOP).
+- No migration. Contract tag stays `agc-contract-v2`.
+
 ## 0.3.0rc3 (2026-12-10)
 
 ### Added
