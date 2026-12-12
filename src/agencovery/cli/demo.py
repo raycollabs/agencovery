@@ -127,6 +127,9 @@ def run_demo(out: Out, base: Path | None = None) -> int:
         out("error: the demo needs a source checkout with the examples folder")
         return 2
     started = time.monotonic()
+    # Sample: --dir names a folder that does not exist. Make it. Run the demo inside it.
+    if base is not None:
+        Path(base).mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="agencovery-demo-", dir=base))
     try:
         code = _demo(out, root, work)

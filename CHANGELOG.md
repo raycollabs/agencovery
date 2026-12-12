@@ -2,6 +2,17 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## 0.3.0rc6 (2026-12-12)
+
+### Added
+
+- The model cache has a documented rule for secrets (`docs/modules/engine.md`).
+
+### Fixed
+
+- `demo --dir` makes the folder when it does not exist.
+- No migration. Contract tag stays `agc-contract-v2`.
+
 ## 0.3.0rc5 (2026-12-12)
 
 ### Added

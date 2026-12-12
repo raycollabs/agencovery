@@ -79,3 +79,10 @@ def test_demo_and_benchmark_share_one_key_rule() -> None:
         with pytest.raises(RuntimeError):
             refuse_if_provider_key({name: env[name]})
     refuse_if_provider_key({"PATH": "z"})
+
+
+def test_demo_makes_a_missing_folder(tmp_path: Path) -> None:
+    # Sample: --dir names tmp/new/sub, which does not exist. The demo makes it and exits 0.
+    code, lines, _ = run_demo(tmp_path / "new" / "sub")
+    assert code == 0
+    assert "Broker ledger: 2 bookings" in lines

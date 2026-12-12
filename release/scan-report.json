@@ -1,9 +1,9 @@
 {
-  "clean_head": "4f001bc1b33f57cb9b74a74e7d3eb1400a35b09c",
+  "clean_head": "f66c9f33546b79245ccc37c7c247cf7563642c57",
   "counts": {
     "needs_approval": 0
   },
-  "digest": "6102637d9be04304187da30c2b8b44c2410866397c0f27d2ae253eb386b53ac9",
+  "digest": "c228bd4bdd0f02c3576275084bf11bc79dc123f9c1ccea96b3457aa1aae453d9",
   "findings": [],
   "licences": [
     {
@@ -117,7 +117,7 @@
       "status": "OK"
     }
   ],
-  "source_commit": "cb131433f7c142b9ae783ab432294f6d82054c17",
+  "source_commit": "eebd9672205191621660877d05c472b7bae2c074",
   "tool": {
     "git": "git version 2.51.0.windows.1",
     "python": "3.13.7"

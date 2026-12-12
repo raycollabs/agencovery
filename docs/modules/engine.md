@@ -541,3 +541,11 @@ Not done: the state SUSPENDED has no engine function. No caller moves a run into
 | ForkTests | `test_fork_copies_log_and_new_run_diverges` | A fork has the parent log up to the cut point and then its own events. |
 
 1. `test_fork_copies_log_and_new_run_diverges`. R-TRADE-0042 books lot-1, takes a checkpoint, then books lot-2. A fork at that checkpoint with model m-2 gets 3 own events. W2 claims the fork and books lot-3. The parent log has no lot-3.
+
+## Model cache and secrets
+
+`ModelCache.call` stores the request you give it as a payload. The payload address is the cache key. The cache does not redact the request or the result.
+
+Rule: a caller who uses `ModelCache` directly must remove secrets from the request and the result before the call. Use the redactor of the session for this. A caller who uses `Session.effect` gets the redaction without extra work.
+
+Sample: the request has an API key in a tool argument. Pass it through the redactor first. The stored payload then holds `[REDACTED]`, and two requests that differ only in the secret share one cache entry.

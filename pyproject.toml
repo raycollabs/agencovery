@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agencovery"
-version = "0.3.0rc5"
+version = "0.3.0rc6"
 description = "Crash recovery for AI agent runs: effect log, generation fence, checkpoints with digests."
 readme = "README.md"
 license = "Apache-2.0"
