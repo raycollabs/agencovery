@@ -1495,7 +1495,7 @@ def open_memory(url: str) -> RunStore:
 DESCRIPTOR = AdapterDescriptor(
     name="store.memory",
     port="RunStore",
-    version="0.3.0rc4",
+    version="0.3.0rc5",
     capabilities=frozenset({"volatile"}),
     schemes=("memory",),
     factory=open_memory,

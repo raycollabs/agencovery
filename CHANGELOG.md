@@ -2,6 +2,14 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## 0.3.0rc5 (2026-12-12)
+
+### Added
+
+- Command `check` (exit codes 0, 1, 2, alert command, JSON and Prometheus output) and command `report` (batch report).
+- `agencovery.engine.saga`: steps with undo steps that resume after a crash.
+- No migration. Contract tag stays `agc-contract-v2`.
+
 ## 0.3.0rc4 (2026-12-12)
 
 ### Added

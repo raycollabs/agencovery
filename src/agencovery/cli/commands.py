@@ -244,3 +244,42 @@ def run_dashboard(
         server.stop_workers()
         server.server_close()
     return 0
+
+
+def run_check(
+    store: RunStore,
+    tenant: str | None,
+    batch: str | None,
+    limits: Any,
+    form: str,
+    on_alert: str | None,
+    out: Out,
+) -> int:
+    # Sample: 10 runs, 2 CRASHED, limit 0. Print the ALERT line. Run the alert command. Return 2.
+    from agencovery.engine import check
+
+    now = datetime.now(UTC)
+    items = [describe_run(store, who, rid, now) for who, rid in run_pairs(store, tenant, [], True)]
+    result = check.check_runs(check.select_batch(items, batch), limits)
+    show = {"text": check.as_text, "json": check.as_json, "prom": check.as_prometheus}[form]
+    out(show(result, batch))
+    if on_alert:
+        check.run_alert(on_alert, result, batch)
+    return result.level
+
+
+def run_report(
+    store: RunStore, tenant: str | None, batch: str | None, path: Path | None, out: Out
+) -> int:
+    # Sample: Report batch eod to report.json. The file lists each run, its health and resolvers.
+    from agencovery.engine import report
+
+    now = datetime.now(UTC)
+    items = [describe_run(store, who, rid, now) for who, rid in run_pairs(store, tenant, [], True)]
+    text = report.report_text(report.build_report(store, items, batch, now.isoformat()))
+    if path is None:
+        out(text)
+    else:
+        path.write_text(text, encoding="utf-8")
+        out(f"report written: {path}")
+    return 0
