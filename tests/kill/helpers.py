@@ -108,3 +108,10 @@ def timer_worker(folder: str, name: str, seconds: int) -> None:
     set_timer(lease, "T-1", clock() + timedelta(seconds=seconds))
     (base / f"{name}.set").write_text("ok", encoding="ascii")
     time.sleep(60)
+
+
+def burn() -> None:
+    # Sample: Run an endless integer loop. The process uses one CPU core until the parent stops it.
+    value = 0
+    while True:
+        value = (value * 31 + 7) % 1000003

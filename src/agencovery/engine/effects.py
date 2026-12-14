@@ -8,7 +8,9 @@ from agencovery.engine.fold import SUPERSEDED_NOTE, FoldView, MemoEntry, fold
 from agencovery.engine.lease import LeaseKeeper
 from agencovery.model import (
     AgencoveryError,
+    DefiniteFailure,
     EffectClass,
+    EffectState,
     ErrorCode,
     Outcome,
     canonical_json,
@@ -17,6 +19,9 @@ from agencovery.model import (
 )
 
 NOTE_KEYS_MAX = 40
+OPEN_ON_RAISE = frozenset(
+    {EffectClass.EXTERNAL_UNSAFE, EffectClass.A2A_CALL, EffectClass.MODEL_CALL}
+)
 
 
 @dataclass(frozen=True)
@@ -185,6 +190,9 @@ class EffectRunner:
             for r in lease.call(store.read_effects, lease.run_id, tenant=lease.tenant)
             if r.effect_key == key
         ]
+        if safety_class in OPEN_ON_RAISE and any(r.state == EffectState.INTENT for r in records):
+            # Sample: Lot 1 timed out and the intent is open. Book it again. Raise UNKNOWN.
+            raise AgencoveryError(ErrorCode.EFFECT_OUTCOME_UNKNOWN, key)
         attempt = max((r.attempt for r in records), default=0) + 1
         try:
             lease.call(
@@ -227,6 +235,14 @@ class EffectRunner:
             payload = self._put(done.result)
             result_digest = payload
         except Exception as error:
+            billed = safety_class == EffectClass.MODEL_CALL and done.charge_micro_usd > 0
+            if (
+                safety_class in OPEN_ON_RAISE
+                and not billed
+                and not isinstance(error, DefiniteFailure)
+            ):
+                # Sample: The unsafe write raises TimeoutError. No receipt. The intent stays open.
+                raise
             lease.call(
                 store.write_receipt,
                 lease.run_id,

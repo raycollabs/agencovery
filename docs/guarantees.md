@@ -1,6 +1,6 @@
 # Guarantees
 
-These sentences are the v0.1 contract. They come from the v0.1 plan, section 1.3. They are not test results. This commit has no engine and no store test that proves them.
+These sentences are the v0.1 contract. They come from the v0.1 plan, section 1.3. They are not test results. The tests of the engine, the stores and the kill matrix check them, and the results are in `bench/results`. A passing test is not a release approval.
 
 Check date: 2026-12-05.
 

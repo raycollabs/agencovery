@@ -10,7 +10,7 @@ from agencovery.model.digest import (
     segment_root,
     sha256_hex,
 )
-from agencovery.model.errors import AgencoveryError, ErrorCode
+from agencovery.model.errors import AgencoveryError, DefiniteFailure, ErrorCode
 from agencovery.model.events import EventKind
 from agencovery.model.states import (
     ACTIVE_STATES,
@@ -49,6 +49,7 @@ __all__ = [
     "CheckpointRecord",
     "Claim",
     "Decision",
+    "DefiniteFailure",
     "EffectClass",
     "EffectRecord",
     "EffectState",

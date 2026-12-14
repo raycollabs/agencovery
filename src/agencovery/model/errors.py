@@ -52,3 +52,8 @@ class AgencoveryError(Exception):
         self.code = code
         self.detail = detail
         super().__init__(f"{code.value}: {detail}" if detail else code.value)
+
+
+class DefiniteFailure(Exception):
+    # Sample: The broker returns a 4xx refusal. Raise this. Receipt ERROR. A retry is allowed.
+    pass

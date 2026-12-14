@@ -1,6 +1,6 @@
 # Version policy
 
-Status: phase 2 draft. The project uses semantic versioning from version 1.0. Before 1.0, a minor version can break the API. A patch version does not.
+Status: phase 2 draft. The project uses semantic versioning from version 1.0. Before 1.0, a minor version or a release candidate (for example 0.3.0rc8) can break the API. A patch version does not. The CHANGELOG lists each break under "Changed" or "Removed".
 
 ## Rules
 

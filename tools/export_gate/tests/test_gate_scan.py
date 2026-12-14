@@ -177,3 +177,12 @@ class ExportGateLicence:
         expect(scans.licence_of("sample-package") == "", "licence")
         expect(rows[0]["licence"] == "UNKNOWN", "row licence")
         expect(rows[0]["status"] == "NEEDS_APPROVAL", "row status")
+
+    def test_exception_holds_a_licence_with_spaces(self, tmp_path: Path) -> None:
+        # Sample: The file has "packaging Apache-2.0_OR_BSD-2-Clause dev". The pin has spaces.
+        from tools.export_gate import scans
+
+        path = tmp_path / "exceptions.txt"
+        path.write_text("packaging Apache-2.0_OR_BSD-2-Clause dev\n", encoding="utf-8")
+        pairs = scans.load_exceptions(path)
+        expect(pairs == [("packaging", "Apache-2.0 OR BSD-2-Clause")], "pairs")

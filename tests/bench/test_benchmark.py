@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from bench.benchmark import run_benchmark
+from bench.kill_matrix import LEASE
 from bench.overhead import measure, model_fraction, run_overhead, summarize
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,7 +64,7 @@ class BenchmarkTests:
         assert body["recovery_rate"] == 1.0
         assert body["duplicate_bookings"] == 0 and body["polaris_failures"] == 0
         assert body["resume_seconds"]["p50"] <= body["resume_seconds"]["p95"]
-        assert body["inputs"]["lease_seconds"] == 2
+        assert body["inputs"]["lease_seconds"] == LEASE
         saved = json.loads((tmp_path / "benchmark.json").read_text(encoding="utf-8"))
         assert saved["commit"] == "c0ffee"
         assert {p.name for p in tmp_path.iterdir()} == {

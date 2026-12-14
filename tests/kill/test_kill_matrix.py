@@ -6,6 +6,7 @@ import multiprocessing
 import os
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -16,9 +17,12 @@ from bench.kill_matrix import (
     ZOMBIES,
     Case,
     kill_process,
+    note,
     plan_case,
     run_case,
     run_matrix,
+    run_zombie,
+    stop_process,
 )
 from bench.kill_polaris import check_run
 from helpers import wait_at_point, wait_for_marker
@@ -263,3 +267,56 @@ def test_kills_by_point_counts_plain_cases_only(tmp_path: Path) -> None:
     summary = run_matrix(10, ("sqlite",), tmp_path, commit="abc1234")
     plain = sum(summary["kills_by_point"]["sqlite"].values())
     assert plain <= summary["killed"] - 2
+
+
+class TestKillConfirm:
+    def test_kill_fails_when_child_survives_denied_stop(self, tmp_path: Path) -> None:
+        # Sample: The stop is denied. The child stays alive. The result names the pid. Then stop it.
+        context = multiprocessing.get_context("spawn")
+        process = context.Process(target=wait_at_point, args=(str(tmp_path),))
+        process.start()
+        assert wait_for_marker(tmp_path)
+
+        def denied(_process: Any) -> None:
+            raise PermissionError("access denied")
+
+        try:
+            problem = kill_process(process, stop=denied)
+            assert problem is not None and f"pid {process.pid}" in problem
+            assert "still alive" in problem
+        finally:
+            stop_process(process)
+            process.join(30)
+
+    def test_kill_passes_when_the_stop_works(self, tmp_path: Path) -> None:
+        # Sample: A child waits at the fault point. The stop works. The result is None.
+        context = multiprocessing.get_context("spawn")
+        process = context.Process(target=wait_at_point, args=(str(tmp_path),))
+        process.start()
+        assert wait_for_marker(tmp_path)
+        assert kill_process(process) is None
+        assert note(None) == ""
+
+
+def child(exitcode: int | None, alive: bool = False) -> Any:
+    # Sample: A child exits with code 1 and is not alive. Join returns at once.
+    return SimpleNamespace(
+        exitcode=exitcode, pid=4242, join=lambda _timeout=None: None, is_alive=lambda: alive
+    )
+
+
+class TestZombieCheck:
+    def test_worker_error_is_not_reported_as_a_valid_lease_claim(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Sample: W2 exits 1 with "OperationalError: too many clients". The result names that error.
+        import bench.kill_matrix as module
+
+        children = iter([child(None, alive=True), child(1), child(0)])
+        monkeypatch.setattr(module, "spawn", lambda cfg: next(children))
+        monkeypatch.setattr(module, "stage_wait", lambda *args: "reached")
+        trace = "Traceback\npsycopg.OperationalError: too many clients"
+        (tmp_path / "W2.error").write_text(json.dumps({"trace": trace}), encoding="utf-8")
+        errors, _, _ = run_zombie({}, tmp_path, FileClock(tmp_path / "clock.txt"), [{}, {}])
+        assert any("worker error" in text and "too many clients" in text for text in errors)
+        assert not any("valid lease" in text for text in errors)

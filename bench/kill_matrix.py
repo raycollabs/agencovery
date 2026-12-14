@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -75,14 +76,43 @@ def plan_case(seed: int, store: str) -> Case:
     return Case(seed, store, point, hit, mode)
 
 
-def kill_process(process: Any) -> None:
-    # Sample: Kill with taskkill /F on Windows. Use SIGKILL elsewhere. The exit code is not 0.
+def stop_process(process: Any) -> None:
+    # Sample: Stop with taskkill /F on Windows. Use SIGKILL elsewhere. The exit code is not 0.
     if sys.platform == "win32":
         command = ["taskkill", "/F", "/PID", str(process.pid)]
         subprocess.run(command, capture_output=True, check=False)  # noqa: S603
     else:
         os.kill(process.pid, signal.SIGKILL)
-    process.join(30)
+
+
+def wait_gone(process: Any, seconds: float = 30.0) -> bool:
+    # Sample: The child closed its pipe but the exit is not read yet. Poll until it is gone.
+    deadline = time.monotonic() + seconds
+    while process.is_alive():
+        if time.monotonic() >= deadline:
+            return False
+        process.join(0.05)
+    return True
+
+
+def kill_process(process: Any, stop: Callable[[Any], None] = stop_process) -> str | None:
+    # Sample: The stop works. The child is gone and the exit code is not 0. Return None.
+    # Sample: The stop is denied. The child lives after 30 s. Return "pid 4242 is still alive".
+    try:
+        stop(process)
+    except OSError as error:
+        if not wait_gone(process):
+            return f"pid {process.pid} is still alive: {type(error).__name__}"
+    if not wait_gone(process):
+        return f"pid {process.pid} is still alive"
+    if process.exitcode in (0, None):
+        return f"pid {process.pid} has exit status {process.exitcode}"
+    return None
+
+
+def note(problem: str | None) -> str:
+    # Sample: The kill gives "pid 4242 is still alive". Get ", kill not confirmed: pid 4242 ...".
+    return f", kill not confirmed: {problem}" if problem else ""
 
 
 def spawn(cfg: dict[str, Any]) -> Any:
@@ -122,6 +152,7 @@ def drop_schema(schema: str) -> None:
 
 def run_case(case: Case, root: Path, host: Any) -> dict[str, Any]:
     # Sample: Seed 4 on sqlite. Kill W1 after a receipt. W2 resumes. The row has the end state.
+    # Sample: A TIME kill lands after W1 ended with exit 0. The row says killed false. No error.
     folder = root / f"{case.store}-{case.seed}"
     folder.mkdir(parents=True)
     clock = FileClock(folder / "clock.txt")
@@ -170,6 +201,7 @@ def run_case(case: Case, root: Path, host: Any) -> dict[str, Any]:
     killed_at = 0.0
     resumed_at = 0.0
     errors: list[str] = []
+    exits: list[int | None] = []
     workspace = final = folder / "ws-W1"
     if case.kind == "zombie":
         errors, killed_at, resumed_at = run_zombie(base, folder, clock, stages)
@@ -186,14 +218,18 @@ def run_case(case: Case, root: Path, host: Any) -> dict[str, Any]:
         else:
             outcome = stage_wait(process, folder, name)
         if outcome == "reached" or (stage["point"] == "TIME" and process.is_alive()):
-            kill_process(process)
-            killed_at = time.time()
-            clock.advance(LEASE + 1)
-            continue
+            problem = kill_process(process)
+            missed = stage["point"] == "TIME" and process.exitcode == 0
+            if not missed:
+                exits.append(process.exitcode)
+                if problem:
+                    errors.append(f"{name}: kill not confirmed: {problem}")
+                killed_at = time.time()
+                clock.advance(LEASE + 1)
+                continue
         process.join(WAIT)
         if process.is_alive():
-            kill_process(process)
-            errors.append(f"{name}: timeout")
+            errors.append(f"{name}: timeout{note(kill_process(process))}")
         if process.exitcode not in (0, None) and not (folder / f"{name}.done").exists():
             errors.append(f"{name}: exit {process.exitcode} {error_tail(folder, name)}")
         if (folder / f"{name}.resumed").exists() and killed_at:
@@ -228,6 +264,9 @@ def run_case(case: Case, root: Path, host: Any) -> dict[str, Any]:
         "killed": killed_at > 0,
         "kind": case.kind,
         "extra_intents": extra_intents(store, run_id),
+        "lease": LEASE,
+        "generation": run.generation,
+        "kill_exits": exits,
     }
     if case.store in ("sqlite", "postgres"):
         store.close()
@@ -243,11 +282,13 @@ def run_zombie(
     errors: list[str] = []
     first = spawn({**base, "worker": "W1", "workspace": str(folder / "ws-W1"), **stages[0]})
     if stage_wait(first, folder, "W1") != "reached":
-        kill_process(first)
-        return ["W1: fault not reached"], 0.0, 0.0
+        problem = kill_process(first)
+        return [f"W1: fault not reached{note(problem)}"], 0.0, 0.0
     early = spawn({**base, "worker": "W2", "workspace": str(folder / "ws-W2"), **stages[1]})
     early.join(WAIT)
-    if early.exitcode != 0 or json.loads((folder / "W2.done").read_text())["result"] != "idle":
+    if early.exitcode != 0:
+        errors.append(f"W2: worker error, exit {early.exitcode} {error_tail(folder, 'W2')}")
+    elif json.loads((folder / "W2.done").read_text())["result"] != "idle":
         errors.append("W2: claimed a run with a valid lease")
     (folder / "W2.done").unlink(missing_ok=True)
     clock.advance(LEASE + 1)
@@ -264,8 +305,7 @@ def run_zombie(
     (folder / "W1.reached.release").write_text("go", encoding="ascii")
     first.join(WAIT)
     if first.is_alive():
-        kill_process(first)
-        errors.append("W1: did not stop after release")
+        errors.append(f"W1: did not stop after release{note(kill_process(first))}")
     trace = (folder / "W1.error").read_text() if (folder / "W1.error").exists() else ""
     if first.exitcode == 0 or "STALE_GENERATION" not in trace:
         errors.append("W1: the stale worker was not fenced")
@@ -370,6 +410,8 @@ def run_matrix(
         "resume_p50": percentile(times, 50) if times else 0.0,
         "resume_p95": percentile(times, 95) if times else 0.0,
         "columns": list(COLUMNS),
+        "lease": LEASE,
+        "kills_confirmed": sum(len(r["kill_exits"]) for r in rows),
     }
     (out / "kill_matrix.json").write_text(json.dumps(summary, sort_keys=True), encoding="utf-8")
     return summary

@@ -92,6 +92,13 @@ Sample walkthroughs.
 7. The attempt number is the highest attempt plus 1. A retry after an ERROR receipt uses the same key and a new attempt.
 8. A call that raises writes an ERROR receipt with the class name. The runner raises the error again.
    A result that the runner cannot store (for example a float) also gives an ERROR receipt. The charge stays.
+   This rule holds for PURE_READ, LOCAL_WRITE and EXTERNAL_IDEMPOTENT.
+   For EXTERNAL_UNSAFE, A2A_CALL and MODEL_CALL the runner writes no receipt when the call raises. The intent stays open.
+   A timeout does not prove that the effect did not happen. A MODEL_CALL keeps its reserve.
+   A new attempt on the open intent raises EFFECT_OUTCOME_UNKNOWN. Recovery resolves the intent by probe or review.
+   The call raises `DefiniteFailure` (from `agencovery.model`) only when it knows that the effect did not happen.
+   Then the runner writes an ERROR receipt and a retry is allowed.
+   A MODEL_CALL that returns a charge and then fails to store the result still gets an ERROR receipt with the charge.
 9. Error codes. Each code that the port can return has one rule.
 
 | Code | Rule |

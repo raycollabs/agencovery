@@ -2,6 +2,22 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## 0.3.0rc8 (2026-12-14)
+
+### Changed
+
+- A call of class EXTERNAL_UNSAFE, A2A_CALL or MODEL_CALL that raises no longer writes an ERROR receipt. The intent stays open, the reserve of a model call stays held, and a new attempt on the same key raises EFFECT_OUTCOME_UNKNOWN. This is a behavior change. Before this release a timeout allowed a second, blind call.
+
+- The kill matrix harness uses a lease of 30 s (it was 2 s). At 2 s under CPU load, real time can pass the lease and the zombie check then reports a valid-lease claim that is a timing effect. `bench/benchmark.py` now reads the lease from the harness. Older result files in `bench/results` show 2 s.
+- The kill harness confirms each kill. `kill_process` returns a text when the child is still alive or has exit status 0. The batch then fails and names the child. Each row keeps `lease`, `generation` and `kill_exits`.
+- The zombie check separates a worker error from a valid-lease claim and keeps the last line of the error trace.
+- `docs/threat-model.md` lists two more limits: direct `EffectRunner` and `ModelCache` calls do not redact, and `claim` and `sweep` work on the whole store.
+- `docs/versioning.md`, `docs/guarantees.md`, `docs/demo.md` and `docs/comparison.md` are corrected (stale text, fact count).
+
+### Added
+
+- `DefiniteFailure` (in `agencovery.model`). A call raises it when it knows that the effect did not happen. The runner then writes an ERROR receipt and allows a retry.
+
 ## 0.3.0rc7
 
 ### Changed

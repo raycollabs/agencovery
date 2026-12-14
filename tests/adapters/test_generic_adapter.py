@@ -8,6 +8,7 @@ from agencovery.adapters import Session, open_session
 from agencovery.engine.effects import EffectResult
 from agencovery.model import (
     AgencoveryError,
+    DefiniteFailure,
     EffectClass,
     ErrorCode,
     RunState,
@@ -420,3 +421,60 @@ def test_secret_result_in_refuse_mode_leaves_a_finding_note() -> None:
     assert "adapter.secret_finding" in note_kinds(store, found.run_id)
     notes = [e.body for e in store.read_events(found.run_id, tenant=TENANT) if e.kind == "NOTE"]
     assert RAW_TOKEN not in str(notes)
+
+
+def test_adapter_unsafe_timeout_is_not_retried() -> None:
+    # Sample: Book lot-1 as unsafe. The broker books, then raises TimeoutError. Call again. 1 row.
+    store, _, _ = make_store()
+    broker = Broker()
+    session = open_as(store, "W1")
+
+    def tool(lot: str, shares: int) -> dict[str, Any]:
+        broker.book(lot, shares, "k")
+        raise TimeoutError("broker")
+
+    wrapped = session.effect(EffectClass.EXTERNAL_UNSAFE, step="lot-1")(tool)
+    with pytest.raises(TimeoutError):
+        wrapped("lot-1", 100)
+    with pytest.raises(AgencoveryError) as caught:
+        wrapped("lot-1", 100)
+    assert caught.value.code == ErrorCode.EFFECT_OUTCOME_UNKNOWN
+    assert len(broker.rows) == 1
+
+
+def test_adapter_a2a_call_that_raises_stays_open() -> None:
+    # Sample: Send a task to agent A-2 as A2A_CALL. The call raises OSError. Send again. 1 request.
+    store, _, _ = make_store()
+    sent: list[str] = []
+    session = open_as(store, "W1")
+
+    def send(task: str) -> dict[str, Any]:
+        sent.append(task)
+        raise OSError("connection reset")
+
+    wrapped = session.effect(EffectClass.A2A_CALL, step="task-1")(send)
+    with pytest.raises(OSError):
+        wrapped("price B-77")
+    with pytest.raises(AgencoveryError) as caught:
+        wrapped("price B-77")
+    assert caught.value.code == ErrorCode.EFFECT_OUTCOME_UNKNOWN
+    assert sent == ["price B-77"]
+
+
+def test_adapter_definite_failure_allows_a_retry() -> None:
+    # Sample: The broker refuses lot-1 with DefiniteFailure. Call again. The second call books.
+    store, _, _ = make_store()
+    broker = Broker()
+    session = open_as(store, "W1")
+    refuse = [True]
+
+    def tool(lot: str, shares: int) -> dict[str, Any]:
+        if refuse.pop() if refuse else False:
+            raise DefiniteFailure("refused")
+        return broker.book(lot, shares, "k")
+
+    wrapped = session.effect(EffectClass.EXTERNAL_UNSAFE, step="lot-1")(tool)
+    with pytest.raises(DefiniteFailure):
+        wrapped("lot-1", 100)
+    assert wrapped("lot-1", 100)["lot"] == "lot-1"
+    assert len(broker.rows) == 1

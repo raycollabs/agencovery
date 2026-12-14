@@ -185,11 +185,12 @@ def licence_of(name: str) -> str:
 
 def load_exceptions(path: Path) -> list[tuple[str, str]]:
     # Sample: Read "psycopg LGPL-3.0-only optional-extra". Return that pair.
+    # Sample: Read "packaging Apache-2.0_OR_BSD-2-Clause dev". The licence has spaces. Return it.
     rows: list[tuple[str, str]] = []
     for line in load_lines(path):
         parts = line.split()
         if len(parts) >= 2:
-            rows.append((parts[0].lower().replace("_", "-"), parts[1]))
+            rows.append((parts[0].lower().replace("_", "-"), parts[1].replace("_", " ")))
     return rows
 
 

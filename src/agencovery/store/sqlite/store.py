@@ -156,7 +156,7 @@ def open_sqlite(url: str) -> RunStore:
 DESCRIPTOR = AdapterDescriptor(
     name="store.sqlite",
     port="RunStore",
-    version="0.3.0rc7",
+    version="0.3.0rc8",
     capabilities=frozenset({"single-host", "durable"}),
     schemes=("sqlite",),
     factory=open_sqlite,

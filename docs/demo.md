@@ -1,7 +1,6 @@
 # Demo: trade booking with a worker kill
 
-Status: phase 1. Run it from a source checkout: `python -m agencovery.cli demo`.
-The script name `agencovery demo` needs a line in `pyproject.toml` (request to orch).
+Run it from a source checkout: `agencovery demo` or `python -m agencovery.cli demo`.
 The demo needs the folders `examples` and `bench` of the checkout. A wheel has no demo.
 
 ## What the demo does

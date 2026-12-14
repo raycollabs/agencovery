@@ -1,6 +1,6 @@
 # Comparison
 
-This page compares design choices. Each external fact has a source URL. Status: UNVERIFIED. On 2026-12-06 a Gemini session opened each URL of the 17 numbered facts below. It found 17 CONFIRMED, 0 CHANGED, 0 NOT FOUND and 0 UNCLEAR. The report is a private file outside this repository (gemini-001-comparison-check.md). A person has not read that report. A person must check each fact before launch (plan 8.6). Agencovery rows come from the v0.1 plan. They are the contract. They are not measurements of a released build.
+This page compares design choices. Each external fact has a source URL. Status: UNVERIFIED. The sections below list 18 numbered facts: 7 for Temporal, 7 for DBOS Transact and 4 for Restate. On 2026-12-06 a Gemini session opened the URLs. Its report counts 17 facts: 17 CONFIRMED, 0 CHANGED, 0 NOT FOUND and 0 UNCLEAR. A person must find the one fact that the report does not count. The report is a private file outside this repository (gemini-001-comparison-check.md). A person has not read that report. A person must check each fact before launch (plan 8.6). Agencovery rows come from the v0.1 plan. They are the contract. They are not measurements of a released build.
 
 This page does not publish timings. The v0.1 plan, section 8.3, says a number comparison needs the same harness on each product.
 

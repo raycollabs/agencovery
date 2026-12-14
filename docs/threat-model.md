@@ -54,6 +54,8 @@ This page states the v0.1 trust boundary. The words come from the v0.1 plan, sec
 6. A secret that the worker prints or sends before the redactor runs.
 7. An application NOTE with `app_kind` `engine.superseded`. The store keeps no actor on a NOTE. The fold of the engine accepts such a NOTE and removes the named receipt from the memo. The replay of that key then gives ALREADY_RECORDED and the run stays in RECOVERING. This is a contract v1 item (review finding ENG-2).
 8. A model reply that differs after resume. The design records the reply so the open segment can run again. It does not make the model deterministic.
+9. A call of `EffectRunner` or `ModelCache` that does not use an adapter session. These two do not redact. Only the adapter session redacts the request and the result.
+10. A worker of one tenant that claims a run of another tenant. `claim` and `sweep` work on the whole store. A tenant is a scope for reads and writes, not for claims. Run one store for each trust domain.
 
 ## Checklist status
 
