@@ -28,6 +28,7 @@ class RunStatus:
     progress: Progress | None
     effects_total: int
     effects_open: int
+    principal: str = ""
 
 
 def health_of(state: RunState, lease_until: str | None, now: datetime) -> str:
@@ -63,6 +64,7 @@ def describe_run(store: RunStore, tenant: str, run_id: str, now: datetime) -> Ru
         progress=progress_of(events),
         effects_total=len(effects),
         effects_open=len(open_ones),
+        principal=run.principal,
     )
 
 

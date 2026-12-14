@@ -57,3 +57,7 @@ A run with health NEEDS_REVIEW has a Resolve button. The button asks for one dec
 After NOT_HAPPENED or HAPPENED, the run goes to PENDING. Then press Recover. After STOP, the run ends as FAILED.
 
 The endpoints are `GET /api/review?id=` and `POST /api/resolve`. The POST needs the `X-Agencovery: 1` header.
+
+## Many agents in one view
+
+The table has an Agent column. It shows the principal of each run. The Agent list above the table filters the rows by one agent. The endpoint `GET /api/runs?agent=A-PX` returns only the runs of that agent. All agents write to one shared store, and the dashboard reads that store.

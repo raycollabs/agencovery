@@ -67,7 +67,7 @@ def open_postgres(url: str) -> RunStore:
 DESCRIPTOR = AdapterDescriptor(
     name="store.postgres",
     port="RunStore",
-    version="0.3.0rc6",
+    version="0.3.0rc7",
     capabilities=frozenset({"durable", "multi-process"}),
     schemes=("postgres", "postgresql"),
     factory=open_postgres,

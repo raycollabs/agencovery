@@ -30,9 +30,11 @@ def parser() -> argparse.ArgumentParser:
     one.add_argument("run_id")
     one = add("status")
     one.add_argument("--tenant")
+    one.add_argument("--agent", help="select the runs of one principal")
     one = add("check")
     one.add_argument("--tenant")
     one.add_argument("--batch")
+    one.add_argument("--agent", help="select the runs of one principal")
     one.add_argument("--max-crashed", type=int, default=0, dest="max_crashed")
     one.add_argument("--max-review", type=int, default=0, dest="max_review")
     one.add_argument("--format", choices=["text", "json", "prom"], default="text", dest="form")
@@ -40,6 +42,7 @@ def parser() -> argparse.ArgumentParser:
     one = add("report")
     one.add_argument("--tenant")
     one.add_argument("--batch")
+    one.add_argument("--agent", help="select the runs of one principal")
     one.add_argument("--out", type=Path)
     one = add("recover")
     one.add_argument("--tenant", required=True)
@@ -112,16 +115,16 @@ def main(argv: list[str] | None = None, out: Callable[[str], None] = print) -> i
                 args.store, args.tenant, args.worker_cmd, args.port, args.max_parallel, out
             )
         if args.command == "status":
-            return commands.run_status(store, args.tenant, out)
+            return commands.run_status(store, args.tenant, out, args.agent)
         if args.command == "check":
             from agencovery.engine.check import CheckLimits
 
             limits = CheckLimits(args.max_crashed, args.max_review)
             return commands.run_check(
-                store, args.tenant, args.batch, limits, args.form, args.on_alert, out
+                store, args.tenant, args.batch, limits, args.form, args.on_alert, out, args.agent
             )
         if args.command == "report":
-            return commands.run_report(store, args.tenant, args.batch, args.out, out)
+            return commands.run_report(store, args.tenant, args.batch, args.out, out, args.agent)
         if args.command == "recover":
             return commands.run_recover(store, args.tenant, args.run, args.worker_cmd, out)
         if args.command == "inspect":

@@ -2,6 +2,9 @@ import os
 from pathlib import Path
 
 import pytest
+
+pytest.importorskip("psycopg")
+
 from examples.trade_flows.scenario import run_scenario
 
 DSN = os.environ.get("AGENCOVERY_TEST_PG_DSN", "")

@@ -40,13 +40,14 @@ def handle_with_agencovery(
     revision: str,
     trade_id: str,
 ) -> None:
-    # Sample: Message K-005 arrives again. Its run is SUCCEEDED. Do nothing here. The caller acks.
+    # Sample: Message K-005 arrives. A claim can give the run of K-012. Book K-012. Then repeat.
     run_id = create_run(store, args.flow, trade_id, revision)
-    if store.get_run(run_id, tenant=TENANT).state == RunState.SUCCEEDED:
-        return
     hook = make_hook(args.root, args.die)
     deadline = time.monotonic() + CLAIM_WAIT_SECONDS
     while time.monotonic() < deadline:
+        if store.get_run(run_id, tenant=TENANT).state == RunState.SUCCEEDED:
+            hook(trade_id, "before-ack")
+            return
         session = open_session(
             store,
             tenant=TENANT,
@@ -54,12 +55,12 @@ def handle_with_agencovery(
             code_revisions=[revision],
             lease_seconds=LEASE_SECONDS,
         )
-        if session is not None:
-            with session:
-                book_trade(session, con, broker, trade_id, hook)
-            hook(trade_id, "before-ack")
-            return
-        time.sleep(0.3)
+        if session is None:
+            time.sleep(0.3)
+            continue
+        with session:
+            claimed_trade = session.result.run.request_key.split(":", 1)[1]
+            book_trade(session, con, broker, claimed_trade, hook)
     raise TimeoutError(f"no claim for {trade_id}")
 
 

@@ -4,6 +4,7 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
 from tools.export_gate.cli import main
 from tools.export_gate.scans import token_digest
 from tools.export_gate.tests.support import (
@@ -162,7 +163,9 @@ class ExportGateScan:
 
 
 class ExportGateLicence:
-    def test_package_without_licence_text_gives_empty_licence(self, monkeypatch) -> None:
+    def test_package_without_licence_text_gives_empty_licence(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         # Sample: A package has no License field. licence_of returns "". The row says UNKNOWN.
         from tools.export_gate import scans
 

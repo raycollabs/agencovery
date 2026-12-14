@@ -31,9 +31,17 @@ class CheckResult:
         return LEVEL_NAMES[self.level]
 
 
-def select_batch(items: Iterable[RunStatus], prefix: str | None) -> list[RunStatus]:
+def select_batch(
+    items: Iterable[RunStatus], prefix: str | None, principal: str | None = None
+) -> list[RunStatus]:
     # Sample: Prefix "rev-eod-". Runs rev-eod-01 and rev-px-01 give only rev-eod-01.
-    return [i for i in items if not prefix or i.code_revision.startswith(prefix)]
+    # Sample: Principal "A-PX". Runs of A-BOOKER and A-PX give only the runs of A-PX.
+    return [
+        i
+        for i in items
+        if (not prefix or i.code_revision.startswith(prefix))
+        and (not principal or i.principal == principal)
+    ]
 
 
 def check_runs(items: Iterable[RunStatus], limits: CheckLimits) -> CheckResult:

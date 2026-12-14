@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
+from typing import Any
 
 from tools.export_gate.cli import build_parser, main
 from tools.export_gate.scans import canonical_digest
@@ -37,7 +38,7 @@ class ExportGateLicence:
         rows = [row for row in payload["licences"] if row["name"] == "psycopg"]
         expect(rows[0]["status"] == "OK", rows[0]["status"])
 
-    def _run(self, tmp_path: Path, exceptions: Path) -> tuple[int, dict[str, object]]:
+    def _run(self, tmp_path: Path, exceptions: Path) -> tuple[int, dict[str, Any]]:
         # Sample: Install fake psycopg metadata. Run the gate. Return the code and the report.
         env = identity("Old Person", mail("old"))
         source = tmp_path / "source"

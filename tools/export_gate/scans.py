@@ -7,6 +7,7 @@ import re
 import tomllib
 from importlib.metadata import distributions
 from pathlib import Path
+from typing import Any
 
 PACKAGE = Path(__file__).resolve().parent
 FAKE_PREFIX = "FAKE-"
@@ -172,7 +173,7 @@ def licence_of(name: str) -> str:
     # Sample: An installed MIT package returns MIT.
     wanted = name.lower().replace("_", "-")
     for dist in distributions():
-        meta = dist.metadata
+        meta: Any = dist.metadata
         dist_name = str(meta.get("Name", "")).lower().replace("_", "-")
         if dist_name != wanted:
             continue

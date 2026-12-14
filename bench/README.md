@@ -8,8 +8,8 @@ The scripted model returns fixed replies. The fake broker is a SQLite file.
 
 | Measure | Source |
 |---|---|
-| Recovery rate after a real kill | Kill matrix, oracle checks 1 to 8 |
-| Duplicate bookings for each effect class | Kill matrix, oracle checks 2 and 3 |
+| Recovery rate after a real kill | Kill matrix, polaris checks 1 to 8 |
+| Duplicate bookings for each effect class | Kill matrix, polaris checks 2 and 3 |
 | Time from kill to RESUMED (p50, p95) | Kill matrix, column `resume_seconds` |
 | Extra intents for each kill | Kill matrix, count of intents above 7 |
 | Write overhead for each effect (intent, receipt, p50, p95) | `bench/overhead.py` |
@@ -22,7 +22,7 @@ The benchmark publishes no number for other products.
 ## Inputs
 
 1. Seeds: 0 to 49 for the quick run. 0 to 999 for the full run. A seed repeats the same run.
-2. Lease time: 2 s on a frozen file clock. The parent advances the clock by 3 s after each kill.
+2. Lease time: 30 s on a frozen file clock. The parent advances the clock by 31 s after each kill.
 3. Latency profile of the scripted model: `fixed`, 800 ms for each call (not slept).
 4. Stores: memory and SQLite. Each seed has its own store.
 5. The JSON files name the commit hash, the Python version, the SQLite version, the system and the CPU count.
@@ -46,7 +46,7 @@ On Linux, use `.venv/bin/python`. The kill uses SIGKILL there. On Windows, the k
 ## Repeat rule (plan 8.3 item 5)
 
 A second person runs steps 1 to 4 on a second machine.
-The oracle results must be equal: `oracle_failures` is 0 and `recovery_rate` is 1.0.
+The polaris results must be equal: `polaris_failures` is 0 and `recovery_rate` is 1.0.
 The medians of the overhead must be within 20%.
 The times of `resume_seconds` and the overhead depend on the machine. Compare the medians only.
 
@@ -63,5 +63,5 @@ The times of `resume_seconds` and the overhead depend on the machine. Compare th
 ## Known limits
 
 1. The TIME fault point kills at a random time. The row of that seed can differ between runs.
-2. The frozen clock gives no real lease expiry. The kill harness tests the claim rule, not the wall clock.
+2. The frozen clock gives no real lease expiry on memory and SQLite. The PostgreSQL store adds the clock offset to the server time, so a lease there also ends after 30 s of real time. The kill harness tests the claim rule, not the wall clock.
 3. The fake broker leaks a SQLite connection in its constructor until garbage collection (finding FB-1).

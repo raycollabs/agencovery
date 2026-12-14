@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agencovery"
-version = "0.3.0rc6"
+version = "0.3.0rc7"
 description = "Crash recovery for AI agent runs: effect log, generation fence, checkpoints with digests."
 readme = "README.md"
 license = "Apache-2.0"
@@ -59,7 +59,8 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "N", "S", "RUF"]
 strict = true
 python_version = "3.11"
 mypy_path = "src"
-files = ["src", ".github/scripts"]
+files = ["src", ".github/scripts", "bench", "tools"]
+explicit_package_bases = true
 
 [[tool.mypy.overrides]]
 module = ["langchain_core", "langchain_core.*"]

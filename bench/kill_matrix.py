@@ -23,11 +23,11 @@ from agencovery.testing.clock import FileClock
 from agencovery.testing.faults import FaultPoint
 from agencovery.testing.remote import StoreHost
 from bench.fake_broker import FakeBroker
-from bench.kill_oracle import TENANT, booking_count, check_run, check_supersede
+from bench.kill_polaris import TENANT, booking_count, check_run, check_supersede
 from bench.kill_worker import open_postgres, worker_main
 from bench.report import COLUMNS, percentile, refuse_if_provider_key, write_csv
 
-LEASE = 2
+LEASE = 30
 SUPERSEDE_SEED = 9001
 ZOMBIES = {
     9002: ("AFTER_EFFECT_BEFORE_RECEIPT", 5, "idem", "zombie"),
@@ -362,7 +362,7 @@ def run_matrix(
         "kills_by_point": kills,
         "recovery_rate": recovery_rate(rows),
         "duplicate_bookings": sum(
-            1 for r in rows for why in r["failures"] if why.startswith(("oracle2", "oracle3"))
+            1 for r in rows for why in r["failures"] if why.startswith(("polaris2", "polaris3"))
         ),
         "extra_intents_per_kill": extra_per_kill(rows),
         "counts": counts,

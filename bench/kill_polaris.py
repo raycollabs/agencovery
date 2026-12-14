@@ -60,22 +60,22 @@ def check_run(
     review = run.state == RunState.NEEDS_REVIEW and run.wait_code is not None
     pending = run.state == RunState.PENDING and run.wait_code is not None
     if not (ended or review or pending):
-        failures.append(f"oracle1: state {run.state.value}")
+        failures.append(f"polaris1: state {run.state.value}")
     bookings = broker_rows(broker_path)
     keys = [key for key, _ in bookings]
     if len(set(keys)) != len(keys) and not review:
-        failures.append(f"oracle3: duplicate booking without review {keys}")
+        failures.append(f"polaris3: duplicate booking without review {keys}")
     if mode == "idem" and len(set(keys)) != len(keys):
-        failures.append(f"oracle2: duplicate key {keys}")
+        failures.append(f"polaris2: duplicate key {keys}")
     if run.state == RunState.SUCCEEDED and len(bookings) != 2:
-        failures.append(f"oracle2: {len(bookings)} bookings for 2 lots")
+        failures.append(f"polaris2: {len(bookings)} bookings for 2 lots")
     generations = [e.generation for e in store.read_events(run_id, tenant=TENANT)]
     if generations != sorted(generations):
-        failures.append("oracle9: an event of an older generation follows a newer one")
+        failures.append("polaris9: an event of an older generation follows a newer one")
     try:
         store.verify_chain(run_id, tenant=TENANT)
     except AgencoveryError as error:
-        failures.append(f"oracle4: {error.code.value}")
+        failures.append(f"polaris4: {error.code.value}")
     held = sum(
         r.reserved_micro_usd
         for r in rows
@@ -83,14 +83,14 @@ def check_run(
     )
     committed = sum(r.charged_micro_usd for r in rows if r.reservation == Reservation.COMMITTED)
     if held + committed > run.max_micro_usd:
-        failures.append(f"oracle6: {held} + {committed} above cap")
+        failures.append(f"polaris6: {held} + {committed} above cap")
     if ended and any(r.reservation == Reservation.HELD for r in rows):
-        failures.append("oracle6: HELD reservation in an ended run")
+        failures.append("polaris6: HELD reservation in an ended run")
     if run.state == RunState.SUCCEEDED:
         reference = EXPECTED_BOOKING.encode("utf-8")
         wanted = digest_of([["booking.md", sha256_hex(reference)]])
         if workspace_digest(workspace) != wanted:
-            failures.append("oracle7: workspace digest differs")
+            failures.append("polaris7: workspace digest differs")
     failures += _sweep_checks(store, run_id, blob_dir, now)
     return failures
 
@@ -109,14 +109,14 @@ def _sweep_checks(store: Any, run_id: str, blob_dir: str, now: Any) -> list[str]
         grace_seconds=GRACE,
         complete=True,
     )
-    failures = [f"oracle5: {item}" for item in report.projection_mismatches]
+    failures = [f"polaris5: {item}" for item in report.projection_mismatches]
     referenced = {
         e.body.get("blob_digest")
         for e in store.read_events(run_id, tenant=TENANT)
         if e.kind == EventKind.CHECKPOINT
     }
     failures += [
-        f"oracle8: orphan blob {d[:12]}" for d in blobs.list_digests() if d not in referenced
+        f"polaris8: orphan blob {d[:12]}" for d in blobs.list_digests() if d not in referenced
     ]
     return failures
 

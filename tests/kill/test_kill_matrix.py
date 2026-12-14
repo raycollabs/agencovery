@@ -20,7 +20,7 @@ from bench.kill_matrix import (
     run_case,
     run_matrix,
 )
-from bench.kill_oracle import check_run
+from bench.kill_polaris import check_run
 from helpers import wait_at_point, wait_for_marker
 
 from agencovery.store.sqlite import SqliteStore
@@ -186,9 +186,9 @@ class ZombieTests:
         assert row["end_state"] == "SUCCEEDED" and row["broker_count"] == 2
 
 
-class KillOracleTests:
-    def test_oracle_detects_two_bookings_for_one_key(self, tmp_path: Path) -> None:
-        # Sample: After a good run, add a second row for key lot-1. The oracle reports oracle3.
+class KillPolarisTests:
+    def test_polaris_detects_two_bookings_for_one_key(self, tmp_path: Path) -> None:
+        # Sample: After a good run, add a second row for key lot-1. The polaris reports polaris3.
         case = Case(5, "sqlite", "AFTER_RECEIPT", 3, "unsafe_probe")
         row = run_one(case, tmp_path)
         assert row["failures"] == []
@@ -203,10 +203,10 @@ class KillOracleTests:
         con.commit()
         con.close()
         failures = check_with(folder, "unsafe_probe", tmp_path)
-        assert any(f.startswith("oracle3") for f in failures)
+        assert any(f.startswith("polaris3") for f in failures)
 
-    def test_oracle_detects_a_wrong_workspace(self, tmp_path: Path) -> None:
-        # Sample: After a good run, change booking.md. The oracle reports oracle7.
+    def test_polaris_detects_a_wrong_workspace(self, tmp_path: Path) -> None:
+        # Sample: After a good run, change booking.md. The polaris reports polaris7.
         case = Case(6, "sqlite", "AFTER_CHECKPOINT", 0, "idem")
         row = run_one(case, tmp_path)
         assert row["failures"] == []
@@ -214,10 +214,10 @@ class KillOracleTests:
         workspace = max(folder.glob("ws-W*"), key=lambda p: p.name)
         (workspace / "booking.md").write_bytes(b"B-77 lot-1 100 shares ACME\n")
         failures = check_with(folder, "idem", tmp_path, workspace)
-        assert any(f.startswith("oracle7") for f in failures)
+        assert any(f.startswith("polaris7") for f in failures)
 
-    def test_oracle_sweep_removes_an_orphan_blob(self, tmp_path: Path) -> None:
-        # Sample: Put blob D9 with no checkpoint. The oracle sweep deletes it. No oracle8 failure.
+    def test_polaris_sweep_removes_an_orphan_blob(self, tmp_path: Path) -> None:
+        # Sample: Put blob D9 with no checkpoint. The polaris sweep deletes it. No polaris8 failure.
         from agencovery.blob.filesystem import FilesystemBlobStore
 
         case = Case(7, "sqlite", "DURING_SNAPSHOT_SAVE", 0, "idem")
@@ -230,7 +230,7 @@ class KillOracleTests:
 
 
 def check_with(folder: Path, mode: str, root: Path, workspace: Path | None = None) -> list[str]:
-    # Sample: Open the SQLite file after the run. Run the 8 oracle checks. Get the failure list.
+    # Sample: Open the SQLite file after the run. Run the 8 polaris checks. Get the failure list.
     clock = FileClock(folder / "clock.txt")
     store = SqliteStore(str(folder / "agc.db"), clock=clock)
     try:

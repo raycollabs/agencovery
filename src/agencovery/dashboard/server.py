@@ -27,6 +27,7 @@ def _plain(item: RunStatus) -> dict[str, Any]:
     return {
         "run_id": item.run_id,
         "tenant": item.tenant,
+        "principal": item.principal,
         "code_revision": item.code_revision,
         "state": item.state,
         "health": item.health,
@@ -155,7 +156,10 @@ class _Handler(BaseHTTPRequestHandler):
             if url.path == "/":
                 self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
             elif url.path == "/api/runs":
-                self._json(200, {"runs": self._runs(store), "queued": len(self.server.queue)})
+                agent = parse_qs(url.query).get("agent", [""])[0]
+                self._json(
+                    200, {"runs": self._runs(store, agent), "queued": len(self.server.queue)}
+                )
             elif url.path == "/api/review":
                 run_id = parse_qs(url.query).get("id", [""])[0]
                 self._json(200, self._review(store, run_id))
@@ -239,12 +243,14 @@ class _Handler(BaseHTTPRequestHandler):
         )
         return {"resolved": run_id, "decision": decision}
 
-    def _runs(self, store: RunStore) -> list[dict[str, Any]]:
+    def _runs(self, store: RunStore, agent: str = "") -> list[dict[str, Any]]:
         # Sample: Ten runs in the store give ten dicts in job order.
+        # Sample: agent "A-PX" gives only the runs of A-PX.
         now = datetime.now(UTC)
         pairs = store.list_run_ids(self.server.tenant)  # type: ignore[attr-defined]
         found = [describe_run(store, who, run_id, now) for who, run_id in pairs]
-        return [_plain(item) for item in sorted(found, key=lambda s: s.code_revision)]
+        chosen = [s for s in found if not agent or s.principal == agent]
+        return [_plain(item) for item in sorted(chosen, key=lambda s: s.code_revision)]
 
     def _timeline(self, store: RunStore, run_id: str) -> dict[str, Any]:
         # Sample: Run J-5 has 14 events. Get 14 items with seq, generation, kind and key prefix.

@@ -11,6 +11,7 @@ from agencovery.ports import RunStore
 @dataclass(frozen=True)
 class RunLine:
     run_id: str
+    principal: str
     revision: str
     health: str
     percent: int | None
@@ -19,10 +20,14 @@ class RunLine:
 
 
 def build_report(
-    store: RunStore, items: list[RunStatus], batch: str | None, now: str
+    store: RunStore,
+    items: list[RunStatus],
+    batch: str | None,
+    now: str,
+    principal: str | None = None,
 ) -> dict[str, Any]:
     # Sample: 10 runs, 1 resolved by O-7. The report has 10 lines and O-7 on one line.
-    chosen = select_batch(items, batch)
+    chosen = select_batch(items, batch, principal)
     lines: list[RunLine] = []
     for item in chosen:
         events = store.read_events(item.run_id, tenant=item.tenant)
@@ -33,7 +38,15 @@ def build_report(
         ]
         percent = None if item.progress is None else item.progress.percent
         lines.append(
-            RunLine(item.run_id, item.code_revision, item.health, percent, item.resumes, actors)
+            RunLine(
+                item.run_id,
+                item.principal,
+                item.code_revision,
+                item.health,
+                percent,
+                item.resumes,
+                actors,
+            )
         )
     counts: dict[str, int] = {}
     for line in lines:
@@ -41,6 +54,7 @@ def build_report(
     return {
         "generated_at": now,
         "batch": batch or "all",
+        "agent": principal or "all",
         "runs": len(lines),
         "counts": counts,
         "resumed_runs": sum(1 for line in lines if line.resumes > 0),

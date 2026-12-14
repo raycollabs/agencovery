@@ -2,6 +2,22 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## 0.3.0rc7
+
+### Changed
+
+- The checker of the kill matrix is now called Polaris. The module `bench/kill_oracle.py` is `bench/kill_polaris.py`, the result key `oracle_failures` is `polaris_failures`, and the failure tags `oracle1` to `oracle9` are `polaris1` to `polaris9`. Old result files keep the old names.
+
+### Fixed
+
+- `tests/examples/test_trade_flows.py` skips when `psycopg` is not installed.
+- The CI jobs for PostgreSQL and coverage install the PostgreSQL extra and set `AGENCOVERY_TEST_PG_DSN`. The coverage job has a PostgreSQL service.
+- The mutation job pins `mutmut==2.5.1`.
+
+### Added
+
+- The principal of a run (the agent) appears in `RunStatus`, in `status`, `check` and `report` (option `--agent`), and in the dashboard (Agent column and filter).
+
 ## 0.3.0rc6 (2026-12-12)
 
 ### Added

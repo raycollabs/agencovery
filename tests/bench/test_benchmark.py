@@ -61,7 +61,7 @@ class BenchmarkTests:
         # Sample: Run 10 seeds and 20 effects. The summary has recovery rate 1.0 and no duplicate.
         body = run_benchmark(tmp_path, 10, 20, "c0ffee")
         assert body["recovery_rate"] == 1.0
-        assert body["duplicate_bookings"] == 0 and body["oracle_failures"] == 0
+        assert body["duplicate_bookings"] == 0 and body["polaris_failures"] == 0
         assert body["resume_seconds"]["p50"] <= body["resume_seconds"]["p95"]
         assert body["inputs"]["lease_seconds"] == 2
         saved = json.loads((tmp_path / "benchmark.json").read_text(encoding="utf-8"))

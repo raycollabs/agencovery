@@ -19,7 +19,7 @@
    "sqlite"
   ]
  },
- "oracle_failures": 0,
+ "polaris_failures": 0,
  "overhead": {
   "memory": {
    "effects": 200,

@@ -22,7 +22,7 @@ def run_benchmark(out: Path, seeds: int, effects: int, commit: str) -> dict[str,
         "duplicate_bookings": matrix["duplicate_bookings"],
         "resume_seconds": {"p50": matrix["resume_p50"], "p95": matrix["resume_p95"]},
         "extra_intents_per_kill": matrix["extra_intents_per_kill"],
-        "oracle_failures": len(matrix["failures"]),
+        "polaris_failures": len(matrix["failures"]),
         "overhead": overhead["stores"],
     }
     (out / "benchmark.json").write_text(
@@ -40,9 +40,11 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     body = run_benchmark(Path(args.out), args.seeds, args.effects, args.commit or git_commit())
     print(
-        json.dumps({k: body[k] for k in ("recovery_rate", "duplicate_bookings", "oracle_failures")})
+        json.dumps(
+            {k: body[k] for k in ("recovery_rate", "duplicate_bookings", "polaris_failures")}
+        )
     )
-    return 1 if body["oracle_failures"] else 0
+    return 1 if body["polaris_failures"] else 0
 
 
 if __name__ == "__main__":

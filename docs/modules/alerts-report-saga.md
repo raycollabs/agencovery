@@ -16,6 +16,8 @@ The command reads the store only. It starts no worker. A scheduler runs it each 
 
 `--batch` selects the runs with a code revision that starts with the prefix.
 
+`--agent PRINCIPAL` selects the runs of one agent (the principal that created the run). `status` and `report` have the same option. Use it to set one alert for each agent.
+
 Sample: `agencovery check --store sqlite:////srv/work/agc.db --tenant T-JOBS --on-alert "notify --level {level} --crashed {crashed}"`
 
 ## Report command

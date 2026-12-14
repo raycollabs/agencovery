@@ -193,15 +193,19 @@ def format_status(item: RunStatus) -> str:
     percent = "unknown" if item.progress is None else f"{item.progress.percent}%"
     return (
         f"{item.run_id} {item.health} {item.state} {percent} "
-        f"gen={item.generation} resumes={item.resumes} open_effects={item.effects_open}"
+        f"gen={item.generation} resumes={item.resumes} open_effects={item.effects_open} "
+        f"agent={item.principal}"
     )
 
 
-def run_status(store: RunStore, tenant: str | None, out: Out) -> int:
-    # Sample: List 10 runs. Print one line each with health, state and percent.
+def run_status(store: RunStore, tenant: str | None, out: Out, principal: str | None = None) -> int:
+    # Sample: List 10 runs. Print one line each with health, state, percent and agent.
+    # Sample: Principal "A-PX". Print only the runs of A-PX.
     now = datetime.now(UTC)
     for who, run_id in run_pairs(store, tenant, [], True):
-        out(format_status(describe_run(store, who, run_id, now)))
+        item = describe_run(store, who, run_id, now)
+        if not principal or item.principal == principal:
+            out(format_status(item))
     return 0
 
 
@@ -254,13 +258,14 @@ def run_check(
     form: str,
     on_alert: str | None,
     out: Out,
+    principal: str | None = None,
 ) -> int:
     # Sample: 10 runs, 2 CRASHED, limit 0. Print the ALERT line. Run the alert command. Return 2.
     from agencovery.engine import check
 
     now = datetime.now(UTC)
     items = [describe_run(store, who, rid, now) for who, rid in run_pairs(store, tenant, [], True)]
-    result = check.check_runs(check.select_batch(items, batch), limits)
+    result = check.check_runs(check.select_batch(items, batch, principal), limits)
     show = {"text": check.as_text, "json": check.as_json, "prom": check.as_prometheus}[form]
     out(show(result, batch))
     if on_alert:
@@ -269,14 +274,19 @@ def run_check(
 
 
 def run_report(
-    store: RunStore, tenant: str | None, batch: str | None, path: Path | None, out: Out
+    store: RunStore,
+    tenant: str | None,
+    batch: str | None,
+    path: Path | None,
+    out: Out,
+    principal: str | None = None,
 ) -> int:
     # Sample: Report batch eod to report.json. The file lists each run, its health and resolvers.
     from agencovery.engine import report
 
     now = datetime.now(UTC)
     items = [describe_run(store, who, rid, now) for who, rid in run_pairs(store, tenant, [], True)]
-    text = report.report_text(report.build_report(store, items, batch, now.isoformat()))
+    text = report.report_text(report.build_report(store, items, batch, now.isoformat(), principal))
     if path is None:
         out(text)
     else:

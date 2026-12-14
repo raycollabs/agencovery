@@ -14,16 +14,27 @@ button{padding:3px 10px}
 </style></head><body>
 <h2>Agencovery runs</h2>
 <div id="sum"></div>
+<label>Agent
+<select id="agent" onchange="load()"><option value="">All agents</option></select>
+</label>
 <button id="all" onclick="recAll()">Recover all crashed</button>
 <div id="msg"></div>
-<table><thead><tr><th>Run</th><th>Job</th><th>Health</th><th>State</th><th>Progress</th>
+<table><thead><tr><th>Run</th><th>Agent</th><th>Job</th><th>Health</th><th>State</th><th>Progress</th>
 <th>Generation</th><th>Resumes</th><th>Open effects</th><th>Last event</th><th></th></tr></thead>
 <tbody id="rows"></tbody></table>
 <h3>Timeline</h3><div id="tl" class="tl">Select a run.</div>
 <script>
 const H={'X-Agencovery':'1'};
 async function load(){
-  const r=await fetch('/api/runs');const d=await r.json();
+  const sel=document.getElementById('agent');const cur=sel.value;
+  const r=await fetch('/api/runs?agent='+encodeURIComponent(cur));const d=await r.json();
+  const all=await (await fetch('/api/runs')).json();
+  const names=[...new Set(all.runs.map(x=>x.principal))].sort();
+  if(sel.options.length!==names.length+1){
+    sel.innerHTML='<option value="">All agents</option>'+
+      names.map(n=>'<option>'+n+'</option>').join('');
+    sel.value=cur;
+  }
   const c={};d.runs.forEach(x=>c[x.health]=(c[x.health]||0)+1);
   document.getElementById('sum').textContent=d.runs.length+' runs. '+
     Object.entries(c).map(([k,v])=>k+' '+v).join(', ')+
@@ -35,7 +46,8 @@ async function load(){
       '\\')">Recover</button>':x.health==='NEEDS_REVIEW'?'<button onclick="res(\\''+x.run_id+
       '\\')">Resolve</button>':'';
     return '<tr><td><a href="#" onclick="tl(\\''+x.run_id+'\\');return false">'+x.run_id.slice(-8)+
-    '</a></td><td>'+x.code_revision+'</td><td class="'+x.health+'">'+x.health+'</td><td>'+x.state+
+    '</a></td><td>'+x.principal+'</td><td>'+x.code_revision+
+    '</td><td class="'+x.health+'">'+x.health+'</td><td>'+x.state+
     '</td><td><div class="bar"><span style="width:'+w+'%"></span></div>'+p+'</td><td>'+x.generation+
     '</td><td>'+x.resumes+'</td><td>'+x.effects_open+'</td><td>'+x.last_kind+'</td><td>'+b+'</td></tr>';
   }).join('');
