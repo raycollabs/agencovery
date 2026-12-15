@@ -2,6 +2,21 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## 0.3.0rc9 (2026-12-14)
+
+### Changed
+
+- The kill matrix row records include `db_time` (the store clock) and `deadline` (`lease_until` of the claim), and `bench/kill_matrix.py` fixes the remaining stale `Clock +3 s` sample comment to `+31 s`.
+- `docs/api.md` lists `DefiniteFailure` under `agencovery.model`.
+- `docs/threat-model.md` updates the implemented controls sections to `v0.3.0` and aligns the redaction requirement with direct `EffectRunner` and `ModelCache` boundaries.
+- `docs/comparison.md` records `VERIFIED` status for all 18 external facts after the 2026-12-14 URL check and user review.
+- `examples/batch_jobs/scenario.py` uses a 10 s lease across concurrent SQLite workers and fails fast if a worker exits early before writing its marker.
+- `bench/results/` holds refreshed measurements on `memory`, `sqlite` and `postgres` with `lease_seconds: 30`.
+
+### Added
+
+- Tests for direct `EffectRunner` and `ModelCache` non-redaction (`tests/adapters/test_generic_adapter.py`) and kill-row `db_time`/`deadline` fields (`tests/kill/test_kill_matrix.py`).
+
 ## 0.3.0rc8 (2026-12-14)
 
 ### Changed

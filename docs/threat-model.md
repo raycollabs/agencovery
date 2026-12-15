@@ -1,6 +1,6 @@
 # Threat model
 
-This page states the v0.1 trust boundary. The words come from the v0.1 plan, sections 1.3, 2.4.3, 2.9, 2.10, 2.11 and 7. Review finding m-28 asks for the chain limit below. The code at tag `agc-contract-v0` holds the model, the ports and `store.memory:MemoryStore`. Each line below says if the code shows it.
+This page states the trust boundary for `v0.3.0`. The design rules come from the v0.1 plan, sections 1.3, 2.4.3, 2.9, 2.10, 2.11 and 7, and from the phase 2 and 3 module contracts. Review finding m-28 asks for the chain limit below.
 
 ## Assets
 
@@ -27,22 +27,18 @@ This page states the v0.1 trust boundary. The words come from the v0.1 plan, sec
 5. Restore refuses an absolute path, `..`, a link, a special file and a size past the limit.
 6. Each blob and each payload is checked against its digest before use.
 7. Each query has a tenant scope. Each write has a fence check. The lease uses the store clock.
-8. The engine redacts a request, a result and a note before the write. Refuse mode stops the effect. Redact mode replaces the finding. A secret reaches the log as a handle, not as the value.
+8. The adapter session (`adapters.generic:Session`) redacts a request, a result and a note before the write. Refuse mode stops the effect. Redact mode replaces the finding. A secret reaches the log as a handle, not as the value. Direct `engine.effects:EffectRunner` and `engine.cache:ModelCache` callers redact before the call.
 9. Stored data is JSON. The design does not use pickle and does not eval stored data.
 10. Error text does not contain payload text.
 
-## In the code at the tag
+## In the code
 
-1. Line 1 (old generation refused): `store.memory:MemoryStore` refuses an append and an intent from an old generation. Tests: `test_stale_generation_cannot_append`, `test_stale_generation_cannot_write_intent`.
-2. Line 3 in part: the store refuses a receipt that has no matching intent. Test: `test_receipt_requires_matching_intent`.
-3. Line 7 in part (tenant scope): a call with another tenant gives the same error as a missing run. Tests: `test_run_methods_refuse_other_tenant`, `test_wrong_tenant_same_as_missing_run`.
-4. A refused call changes no state. Test: `test_refused_write_changes_nothing`.
-
-## Planned (not in the code)
-
-1. Line 2 (no effect before its intent): the engine does this. The engine is not at the tag.
-2. Line 3 in full (one accepted receipt for each effect key) and line 10 (error text holds no payload): no cited test yet.
-3. Lines 4, 5, 6, 8 and 9: they need the modules `snapshot.tar`, `blob.filesystem` and `redact`, the engine, and the PostgreSQL and SQLite stores. These modules are not at the tag.
+1. Line 1 (old generation refused): `store.memory:MemoryStore`, `store.sqlite:SqliteStore` and `store.postgres:PostgresStore` refuse writes from an old generation. Tests: `test_stale_generation_cannot_append`, `test_stale_generation_cannot_write_intent`.
+2. Line 2 (no effect before its intent) and line 3 (one accepted receipt for each effect key): `engine.effects:EffectRunner` writes the intent before the call and stores one accepted receipt per key. Tests: `test_intent_commits_before_the_call`, `test_receipt_requires_matching_intent`.
+3. Lines 4, 5 and 6 (digest checks and safe paths): `snapshot.tar:TarSnapshotter`, `blob.filesystem:FilesystemBlobStore` and `engine.recovery:recover` verify snapshot and payload digests and refuse unsafe paths. Tests: `test_workspace_digest_mismatch_ends_failed`, `test_snapshot_digest_mismatch_fails_restore`, `test_bad_digest_gives_bad_digest_without_value`.
+4. Line 7 (tenant scope): a call with another tenant gives `RUN_NOT_FOUND` on single-run reads and writes. Tests: `test_run_methods_refuse_other_tenant`, `test_wrong_tenant_same_as_missing_run`.
+5. Line 8 (redaction): `adapters.generic:Session` and `redact.rules:RuleRedactor` redact or refuse secrets before storage. Tests: `test_secret_argument_and_result_are_redacted_in_the_log`, `test_refuse_mode_stops_the_effect_before_the_intent`.
+6. Lines 9 and 10 (JSON and error text): stored bodies reject floats and non-JSON types, and a refused call changes no state. Tests: `test_bad_digest_gives_bad_digest_without_value`, `test_refused_write_changes_nothing`.
 
 ## What the design does not stop
 

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from agencovery.model import END_STATES, EventKind, RecoveryPolicy, digest_of
+from agencovery.model.digest import rfc3339
 from agencovery.store.sqlite import SqliteStore
 from agencovery.testing.clock import FileClock
 from agencovery.testing.faults import FaultPoint
@@ -252,6 +253,8 @@ def run_case(case: Case, root: Path, host: Any) -> dict[str, Any]:
         failures += check_supersede(store, run_id)
     if run.state not in END_STATES and run.wait_code is None:
         failures.append(f"no end state: {run.state.value}")
+    deadline = last_deadline(run, store, run_id, folder)
+    db_time = store_time(case, store, clock)
     row: dict[str, Any] = {
         "seed": case.seed,
         "store": case.store,
@@ -267,6 +270,8 @@ def run_case(case: Case, root: Path, host: Any) -> dict[str, Any]:
         "lease": LEASE,
         "generation": run.generation,
         "kill_exits": exits,
+        "db_time": db_time,
+        "deadline": deadline,
     }
     if case.store in ("sqlite", "postgres"):
         store.close()
@@ -278,7 +283,7 @@ def run_case(case: Case, root: Path, host: Any) -> dict[str, Any]:
 def run_zombie(
     base: dict[str, Any], folder: Path, clock: FileClock, stages: list[dict[str, Any]]
 ) -> tuple[list[str], float, float]:
-    # Sample: W1 stops alive at lot-2. W2 finds the lease valid and idles. Clock +3 s. W2 finishes.
+    # Sample: W1 stops alive at lot-2. W2 finds the lease valid and idles. Clock +31 s. W2 finishes.
     errors: list[str] = []
     first = spawn({**base, "worker": "W1", "workspace": str(folder / "ws-W1"), **stages[0]})
     if stage_wait(first, folder, "W1") != "reached":
@@ -316,6 +321,32 @@ def extra_intents(store: Any, run_id: str) -> int:
     # Sample: A run with 7 effects and one rerun has 8 intents. Get 1 extra intent.
     events = store.read_events(run_id, tenant=TENANT)
     return max(sum(1 for e in events if e.kind == EventKind.EFFECT_INTENT) - 7, 0)
+
+
+def store_time(case: Case, store: Any, clock: FileClock) -> str:
+    # Sample: Read PostgreSQL store time with shift. Get an RFC 3339 timestamp ending in Z.
+    if case.store == "postgres":
+        return str(store._run(lambda tx: rfc3339(tx.now())))
+    return rfc3339(clock())
+
+
+def last_deadline(run: Any, store: Any, run_id: str, folder: Path) -> str | None:
+    # Sample: Read the deadline from run, W*.resumed, or a LEASE_EXPIRED event.
+    if run.lease_until is not None:
+        return str(run.lease_until)
+    deadlines = [
+        json.loads(path.read_text()).get("deadline") for path in sorted(folder.glob("W*.resumed"))
+    ]
+    found = [str(item) for item in deadlines if item]
+    if found:
+        return found[-1]
+    events = store.read_events(run_id, tenant=TENANT)
+    expired = [
+        str(e.body["lease_until"])
+        for e in events
+        if e.kind == EventKind.LEASE_EXPIRED and "lease_until" in e.body
+    ]
+    return expired[-1] if expired else None
 
 
 def wait_started(folder: Path, name: str, process: Any) -> None:

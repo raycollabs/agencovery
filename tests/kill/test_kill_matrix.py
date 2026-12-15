@@ -132,6 +132,8 @@ class KillCaseTests:
         row = run_one(case, tmp_path)
         assert row["failures"] == []
         assert row["end_state"] == "NEEDS_REVIEW" and row["broker_count"] == 1
+        assert row["lease"] > 0 and row["generation"] >= 2
+        assert row["db_time"].endswith("Z") and row["deadline"].endswith("Z")
 
     @pytest.mark.parametrize("store", STORES)
     def test_unsafe_write_with_probe_books_each_lot_once(self, store: str, tmp_path: Path) -> None:

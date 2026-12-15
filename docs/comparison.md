@@ -1,6 +1,6 @@
 # Comparison
 
-This page compares design choices. Each external fact has a source URL. Status: UNVERIFIED. The sections below list 18 numbered facts: 7 for Temporal, 7 for DBOS Transact and 4 for Restate. On 2026-12-06 a Gemini session opened the URLs. Its report counts 17 facts: 17 CONFIRMED, 0 CHANGED, 0 NOT FOUND and 0 UNCLEAR. A person must find the one fact that the report does not count. The report is a private file outside this repository (gemini-001-comparison-check.md). A person has not read that report. A person must check each fact before launch (plan 8.6). Agencovery rows come from the v0.1 plan. They are the contract. They are not measurements of a released build.
+This page compares design choices. Each external fact has a source URL. Status: VERIFIED on 2026-12-14. The sections below list 18 numbered facts: 7 for Temporal, 7 for DBOS Transact and 4 for Restate. On 2026-12-06 a Gemini session checked 17 facts against their URLs (`gemini-001-comparison-check.md`) and quoted the 18th (DBOS Transact fact 7) without listing it in the 17-row table. On 2026-12-14 a reviewer checked all 18 facts against their live source URLs and the user read and verified the page. Agencovery rows come from the v0.1 plan. They are the contract. They are not measurements of a released build.
 
 This page does not publish timings. The v0.1 plan, section 8.3, says a number comparison needs the same harness on each product.
 
@@ -15,7 +15,7 @@ This page does not publish timings. The v0.1 plan, section 8.3, says a number co
 
 ## Temporal facts
 
-Status: UNVERIFIED by a person. A Gemini session confirmed each fact against its URL on 2026-12-06.
+Status: VERIFIED on 2026-12-14 against source URLs and read by the user.
 
 1. The Event History is a durable log. After a worker crash, the worker replays the code from that log. Source: https://docs.temporal.io/encyclopedia/event-history
 2. Workflow code must be deterministic. A command that does not match the history returns a non-deterministic error. Source: https://docs.temporal.io/workflow-definition
@@ -27,7 +27,7 @@ Status: UNVERIFIED by a person. A Gemini session confirmed each fact against its
 
 ## DBOS Transact facts
 
-Status: UNVERIFIED by a person. A Gemini session confirmed each fact against its URL on 2026-12-06.
+Status: VERIFIED on 2026-12-14 against source URLs and read by the user.
 
 1. The Python guide says the library checkpoints workflows and steps. After a crash it recovers each workflow from the last completed step. SQLite is the default. The guide recommends PostgreSQL for production. Source: https://docs.dbos.dev/python/programming-guide
 2. A workflow must be deterministic. A non-deterministic call belongs in a step. A recorded step result that changes raises `DBOSStepNondeterminismError`. Source: https://docs.dbos.dev/python/tutorials/workflow-tutorial
@@ -35,11 +35,11 @@ Status: UNVERIFIED by a person. A Gemini session confirmed each fact against its
 4. A workflow ID can act as an idempotency key. The same page says a repeated call with that ID does not start a second execution.
 5. An executor that starts again recovers its own PENDING workflows. Another executor can call `recover_workflows`. Recovery of an executor that is still running can run a step again. The outcome is recorded once. Source: https://docs.dbos.dev/production/workflow-recovery
 6. The Python library licence file is the MIT licence. Source: https://github.com/dbos-inc/dbos-transact-py/blob/main/LICENSE
-7. The workflow page says transactions commit exactly once. The Gemini session quoted this sentence on 2026-12-06. It did not list it as a checked row. A person must check it. Source: https://docs.dbos.dev/python/tutorials/workflow-tutorial
+7. The workflow page says transactions commit exactly once. The Gemini session quoted this sentence on 2026-12-06 without listing it in its 17-row table; checked against the live URL and verified on 2026-12-14. Source: https://docs.dbos.dev/python/tutorials/workflow-tutorial
 
 ## Restate facts
 
-Status: UNVERIFIED by a person. A Gemini session confirmed each fact against its URL on 2026-12-06.
+Status: VERIFIED on 2026-12-14 against source URLs and read by the user.
 
 1. The server licence is Business Source License 1.1. The file says this licence is not an open source licence. The change licence is Apache License 2.0. The change date is four years after the release. Source: https://github.com/restatedev/restate/blob/main/LICENSE
 2. The overview page says one binary can run one node or a cluster. A single node has no high availability. Disk durability sets the durability. Source: https://docs.restate.dev/server/overview

@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from examples.batch_jobs.scenario import start_and_kill, statuses
+from examples.batch_jobs.scenario import LEASE_SECONDS, start_and_kill, statuses
 
 from agencovery.dashboard import make_server
 from agencovery.dashboard.server import DashboardServer
@@ -19,7 +19,7 @@ def template(root: Path) -> str:
     # Sample: Root R. Get a worker command line with the placeholders {worker} and {revision}.
     return (
         f'"{sys.executable}" -m examples.batch_jobs.worker --root "{root}" --worker {{worker}} '
-        "--revision {revision} --lease 3 --pause 0.1"
+        f"--revision {{revision}} --lease {LEASE_SECONDS} --pause 0.1"
     )
 
 
@@ -67,9 +67,6 @@ class TestDashboard:
     def test_runs_json(self, served: tuple[DashboardServer, Path]) -> None:
         # Sample: GET /api/runs. Get 10 runs. 5 show CRASHED with percent 20, 30, 50, 80, 90.
         server, _root = served
-        import time
-
-        time.sleep(4)
         with urllib.request.urlopen(url(server, "/api/runs"), timeout=10) as reply:  # noqa: S310
             runs = json.loads(reply.read())["runs"]
         assert len(runs) == 10
@@ -83,7 +80,6 @@ class TestDashboard:
         import time
 
         server, root = served
-        time.sleep(4)
         chosen = next(s for s in statuses(root) if s.code_revision.endswith("06"))
         code, body = post(server, {"run_id": chosen.run_id})
         assert code == 202, body
@@ -133,10 +129,7 @@ class TestBadWorkerCommand:
         self, served: tuple[DashboardServer, Path]
     ) -> None:
         # Sample: The template names a missing program. Recover returns 500 and a message.
-        import time
-
         server, root = served
-        time.sleep(4)
         server.worker_template = "/no/such/program --job {revision}"
         crashed = next(s for s in statuses(root) if s.health == "CRASHED")
         code, body = post(server, {"run_id": crashed.run_id})
@@ -153,7 +146,6 @@ class TestRecoverAll:
 
         server, root = served
         server.max_parallel = 2
-        time.sleep(4)
         request = urllib.request.Request(  # noqa: S310
             url(server, "/api/recover_all"),
             data=b"{}",

@@ -1,64 +1,82 @@
 {
- "commit": "42b69a86ae08115cfe0619d99e3aa4822ac6f12f",
+ "commit": "89a1469297ee85ecac41dd3d2333d8347efb5883",
  "duplicate_bookings": 0,
  "environment": {
   "cpus": 20,
   "machine": "AMD64",
-  "postgres": "NOT_BUILT:store.postgres",
+  "postgres": "measured",
   "python": "3.13.7",
   "sqlite": "3.50.4",
   "system": "Windows 11"
  },
- "extra_intents_per_kill": 0.198113,
+ "extra_intents_per_kill": 0.206667,
  "inputs": {
   "effects": 200,
-  "lease_seconds": 2,
+  "lease_seconds": 30,
   "seeds": 50,
   "stores": [
    "memory",
-   "sqlite"
+   "sqlite",
+   "postgres"
   ]
  },
- "polaris_failures": 0,
  "overhead": {
   "memory": {
    "effects": 200,
    "intent_us": {
-    "p50": 144.25,
-    "p95": 162.825
+    "p50": 142.9,
+    "p95": 153.11
    },
    "log_bytes_per_effect": 635.0,
-   "model_fraction": 0.999621,
+   "model_fraction": 0.999622,
    "pair_us": {
-    "p50": 303.7,
-    "p95": 343.74
+    "p50": 302.2,
+    "p95": 316.825
    },
    "receipt_us": {
-    "p50": 158.5,
-    "p95": 174.98
+    "p50": 158.7,
+    "p95": 165.3
+   }
+  },
+  "postgres": {
+   "effects": 200,
+   "intent_us": {
+    "p50": 6043.75,
+    "p95": 8119.07
+   },
+   "log_bytes_per_effect": 635.0,
+   "model_fraction": 0.984842,
+   "pair_us": {
+    "p50": 12312.7,
+    "p95": 15719.525
+   },
+   "receipt_us": {
+    "p50": 6162.0,
+    "p95": 7855.925
    }
   },
   "sqlite": {
    "effects": 200,
    "intent_us": {
-    "p50": 3716.1,
-    "p95": 5346.655
+    "p50": 3698.0,
+    "p95": 5625.785
    },
    "log_bytes_per_effect": 635.0,
-   "model_fraction": 0.990661,
+   "model_fraction": 0.990477,
    "pair_us": {
-    "p50": 7541.7,
-    "p95": 10738.515
+    "p50": 7691.9,
+    "p95": 11548.455
    },
    "receipt_us": {
-    "p50": 3881.3,
-    "p95": 5512.345
+    "p50": 3969.35,
+    "p95": 5840.255
    }
   }
  },
+ "polaris_failures": 0,
  "recovery_rate": 1.0,
  "resume_seconds": {
-  "p50": 0.426997,
-  "p95": 0.51164
+  "p50": 0.627011,
+  "p95": 1.197314
  }
 }

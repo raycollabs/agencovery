@@ -113,7 +113,11 @@ def run_worker(cfg: dict[str, Any], folder: Path) -> dict[str, Any]:
     )
     if found is None:
         return {"result": "idle"}
-    mark(folder, f"{name}.resumed", {"at": time.time(), "state": found.run.state.value})
+    mark(
+        folder,
+        f"{name}.resumed",
+        {"at": time.time(), "state": found.run.state.value, "deadline": found.run.lease_until},
+    )
     if found.runner is None:
         return {"result": found.run.state.value}
     turn = json.loads(found.state_payload)["turn"] if found.state_payload else 0

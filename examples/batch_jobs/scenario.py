@@ -17,7 +17,7 @@ from examples.batch_jobs.agent import STEPS, TENANT, revision_of
 
 JOBS = 10
 KILL_PERCENT = {2: 20, 4: 30, 6: 50, 8: 80, 10: 90}
-LEASE_SECONDS = 3
+LEASE_SECONDS = 10
 STEP_PAUSE = 0.3
 WAIT_SECONDS = 90.0
 Out = Callable[[str], None]
@@ -125,6 +125,9 @@ def _wait_markers(
                 processes[job].kill()
                 processes[job].wait(timeout=10)
                 pending.discard(job)
+            elif processes[job].poll() is not None:
+                code = processes[job].returncode
+                raise RuntimeError(f"worker of job {job} exited early with code {code}")
         time.sleep(0.05)
     if pending:
         raise TimeoutError(f"no marker for jobs {sorted(pending)}")

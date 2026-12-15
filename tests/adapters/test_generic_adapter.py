@@ -478,3 +478,45 @@ def test_adapter_definite_failure_allows_a_retry() -> None:
         wrapped("lot-1", 100)
     assert wrapped("lot-1", 100)["lot"] == "lot-1"
     assert len(broker.rows) == 1
+
+
+def test_direct_effect_runner_stores_input_without_redacting() -> None:
+    # Sample: Call EffectRunner directly with a raw key. The stored payload keeps the raw key.
+    from agencovery.engine.effects import EffectResult, EffectRunner
+    from agencovery.engine.lease import LeaseKeeper
+
+    store, _, run_id = make_store()
+    claim = store.claim(worker="W1", code_revisions=[REV], lease_seconds=30)
+    assert claim is not None
+    runner = EffectRunner(LeaseKeeper(store, tenant=TENANT, run_id=run_id, generation=1))
+    runner.run_effect(
+        step="s1",
+        safety_class=EffectClass.MODEL_CALL,
+        request={"api_key": RAW_KEY},
+        call=lambda _key: EffectResult({"token": RAW_TOKEN}),
+    )
+    digests = [
+        e.payload_digest for e in store.read_events(run_id, tenant=TENANT) if e.payload_digest
+    ]
+    blobs = [store.get_payload(d, tenant=TENANT) for d in digests]
+    assert any(RAW_KEY.encode() in blob for blob in blobs)
+    assert any(RAW_TOKEN.encode() in blob for blob in blobs)
+
+
+def test_direct_model_cache_stores_input_without_redacting() -> None:
+    # Sample: Call ModelCache directly with a raw key. The cache entry keeps the raw key.
+    from agencovery.engine.cache import ModelCache
+    from agencovery.engine.effects import EffectResult, EffectRunner
+    from agencovery.engine.lease import LeaseKeeper
+
+    store, _, run_id = make_store()
+    claim = store.claim(worker="W1", code_revisions=[REV], lease_seconds=30)
+    assert claim is not None
+    runner = EffectRunner(LeaseKeeper(store, tenant=TENANT, run_id=run_id, generation=1))
+    cache = ModelCache(runner, namespace="ns1")
+    cached = cache.call(
+        step="s1",
+        request={"api_key": RAW_KEY},
+        call=lambda _key: EffectResult({"token": RAW_TOKEN}),
+    )
+    assert RAW_KEY.encode() in store.get_payload(cached.key_digest, tenant=TENANT)

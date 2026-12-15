@@ -8,7 +8,7 @@ Modules with no `__all__` list (engine, memory store, LangGraph and Deep Agents 
 
 Run model, enums, digests and errors.
 
-`ACTIVE_STATES`, `AgencoveryError`, `CacheEntry`, `CheckpointRecord`, `Claim`, `Decision`, `END_STATES`, `EffectClass`, `EffectRecord`, `EffectState`, `ErrorCode`, `Event`, `EventKind`, `Outcome`, `ProbeResult`, `ProbeStatus`, `RecoveryPolicy`, `RedactMode`, `Reservation`, `RunState`, `RunView`, `SecretRef`, `TRANSITIONS`, `WAIT_STATES`, `canonical_json`, `check_transition`, `digest_of`, `effect_key_for`, `event_digest`, `first_prev_digest`, `is_digest`, `payload_address`, `require_digest`, `segment_root`, `sha256_hex`
+`ACTIVE_STATES`, `AgencoveryError`, `CacheEntry`, `CheckpointRecord`, `Claim`, `Decision`, `DefiniteFailure`, `END_STATES`, `EffectClass`, `EffectRecord`, `EffectState`, `ErrorCode`, `Event`, `EventKind`, `Outcome`, `ProbeResult`, `ProbeStatus`, `RecoveryPolicy`, `RedactMode`, `Reservation`, `RunState`, `RunView`, `SecretRef`, `TRANSITIONS`, `WAIT_STATES`, `canonical_json`, `check_transition`, `digest_of`, `effect_key_for`, `event_digest`, `first_prev_digest`, `is_digest`, `payload_address`, `require_digest`, `segment_root`, `sha256_hex`
 
 ## `agencovery.ports`
 
