@@ -2,6 +2,17 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## 0.3.0rc10 (2026-12-15)
+
+### Fixed
+
+- `bench/kill_matrix.py` (`wait_pg_unlocked`) waits for `pg_locks` in the case schema to clear after `kill_process` on PostgreSQL before advancing the clock and spawning the next worker, preventing `FOR UPDATE SKIP LOCKED` from skipping a row whose killed backend transaction is still aborting (found by WSL `seed 479` on `v0.3.0rc9`).
+- `examples/batch_jobs/scenario.py` sets `LEASE_SECONDS = 30` (matching the default lease) so concurrent Windows test runs do not expire mid-batch under CPU load.
+
+### Added
+
+- `tests/kill/test_kill_matrix.py` (`TestPostgresKillWait`) tests `wait_pg_unlocked` polling and recovery after a killed worker leaves an active PostgreSQL backend lock.
+
 ## 0.3.0rc9 (2026-12-14)
 
 ### Changed

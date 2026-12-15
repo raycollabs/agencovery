@@ -17,7 +17,7 @@ from examples.batch_jobs.agent import STEPS, TENANT, revision_of
 
 JOBS = 10
 KILL_PERCENT = {2: 20, 4: 30, 6: 50, 8: 80, 10: 90}
-LEASE_SECONDS = 10
+LEASE_SECONDS = 30
 STEP_PAUSE = 0.3
 WAIT_SECONDS = 90.0
 Out = Callable[[str], None]

@@ -151,6 +151,23 @@ def drop_schema(schema: str) -> None:
         admin.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
 
 
+def wait_pg_unlocked(store: Any, schema: str, timeout: float = 5.0) -> bool:
+    # Sample: Wait after a kill on schema agc_k42_7. Poll pg_locks until clear. Return True.
+    query = (
+        "SELECT 1 FROM pg_locks l "
+        "JOIN pg_class c ON c.oid = l.relation "
+        "JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = %s AND l.pid <> pg_backend_pid() LIMIT 1"
+    )
+    deadline = time.monotonic() + timeout
+    while True:
+        if store._run(lambda tx: tx.one(query, (schema,))) is None:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
+
+
 def run_case(case: Case, root: Path, host: Any) -> dict[str, Any]:
     # Sample: Seed 4 on sqlite. Kill W1 after a receipt. W2 resumes. The row has the end state.
     # Sample: A TIME kill lands after W1 ended with exit 0. The row says killed false. No error.
@@ -225,6 +242,8 @@ def run_case(case: Case, root: Path, host: Any) -> dict[str, Any]:
                 exits.append(process.exitcode)
                 if problem:
                     errors.append(f"{name}: kill not confirmed: {problem}")
+                if case.store == "postgres":
+                    wait_pg_unlocked(store, schema)
                 killed_at = time.time()
                 clock.advance(LEASE + 1)
                 continue

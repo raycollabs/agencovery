@@ -322,3 +322,83 @@ class TestZombieCheck:
         errors, _, _ = run_zombie({}, tmp_path, FileClock(tmp_path / "clock.txt"), [{}, {}])
         assert any("worker error" in text and "too many clients" in text for text in errors)
         assert not any("valid lease" in text for text in errors)
+
+
+class TestPostgresKillWait:
+    def test_wait_pg_unlocked_polls_until_clear(self) -> None:
+        # Sample: Two polls see a lock and the third clears. Wait returns True.
+        from bench.kill_matrix import wait_pg_unlocked
+
+        replies = iter([{"?column?": 1}, {"?column?": 1}, None])
+        fake = SimpleNamespace(_run=lambda fn: fn(SimpleNamespace(one=lambda *_a: next(replies))))
+        assert wait_pg_unlocked(fake, "agc_test", timeout=1.0) is True
+        stuck = SimpleNamespace(_run=lambda fn: fn(SimpleNamespace(one=lambda *_a: {"col": 1})))
+        assert wait_pg_unlocked(stuck, "agc_test", timeout=0.02) is False
+
+    @pytest.mark.postgres
+    def test_wait_pg_unlocked_waits_for_killed_backend_lock(self) -> None:
+        # Sample: Killed worker leaves an active backend query lock. Wait clears before claim.
+        dsn = os.environ.get("AGENCOVERY_TEST_PG_DSN")
+        if not dsn:
+            pytest.skip("set AGENCOVERY_TEST_PG_DSN")
+        import subprocess
+        import sys
+        import time
+
+        import psycopg
+        from bench.kill_matrix import wait_pg_unlocked
+
+        from agencovery.model import RecoveryPolicy, digest_of
+        from agencovery.store.postgres import PostgresStore
+
+        schema = f"agc_wait_{os.getpid()}"
+        with psycopg.connect(dsn, autocommit=True) as admin:
+            admin.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
+            admin.execute(f"CREATE SCHEMA {schema}")
+        shift = 0.0
+        store = PostgresStore(dsn, schema=schema, clock_shift=lambda: shift)
+        child_proc: subprocess.Popen[str] | None = None
+        script = (
+            "import sys, psycopg\n"
+            "dsn, sch, rid = sys.argv[1:4]\n"
+            "conn = psycopg.connect(dsn, options=f'-c search_path={sch}')\n"
+            "conn.execute('UPDATE agc_runs SET owner = %s WHERE run_id = %s', ('W1', rid))\n"
+            "print('LOCKED', flush=True)\n"
+            "conn.execute('SELECT pg_sleep(0.3)')\n"
+            "conn.commit()\n"
+        )
+        try:
+            run_id = store.create_run(
+                tenant="T-ACME",
+                request_key="rk-wait",
+                spec_digest=digest_of("spec"),
+                pins={"m": "x"},
+                code_revision="rev1",
+                max_micro_usd=100,
+                requester="u",
+                principal="p",
+                recovery_policy=RecoveryPolicy.ON,
+                max_resumes=6,
+            )
+            assert store.claim(worker="W1", code_revisions=["rev1"], lease_seconds=30) is not None
+            child_proc = subprocess.Popen(  # noqa: S603
+                [sys.executable, "-c", script, dsn, schema, run_id],
+                stdout=subprocess.PIPE,
+                text=True,
+            )
+            assert child_proc.stdout is not None
+            assert child_proc.stdout.readline().strip() == "LOCKED"
+            time.sleep(0.05)
+            child_proc.kill()
+            child_proc.wait(timeout=10)
+            shift = 31.0
+            assert wait_pg_unlocked(store, schema, timeout=5.0) is True
+            reclaimed = store.claim(worker="W2", code_revisions=["rev1"], lease_seconds=30)
+            assert reclaimed is not None and reclaimed.run.generation == 2
+        finally:
+            if child_proc is not None and child_proc.poll() is None:
+                child_proc.kill()
+                child_proc.wait(timeout=5)
+            store.close()
+            with psycopg.connect(dsn, autocommit=True) as admin:
+                admin.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
