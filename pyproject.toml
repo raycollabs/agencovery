@@ -64,7 +64,7 @@ files = ["src", ".github/scripts", "bench", "tools"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["langchain_core", "langchain_core.*"]
+module = ["langchain_core", "langchain_core.*", "psycopg", "psycopg.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
