@@ -2,6 +2,16 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## 0.3.0 (2026-12-16)
+
+### Added
+
+- `.github/workflows/publish.yml` publishes tagged releases to PyPI using OIDC Trusted Publishing (`pypa/gh-action-pypi-publish`).
+
+### Changed
+
+- Promoted release candidate `0.3.0rc11` to `0.3.0` (`pyproject.toml` mypy `psycopg` override for dev-only CI checks).
+
 ## 0.3.0rc11 (2026-12-16)
 
 ### Fixed
