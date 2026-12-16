@@ -325,3 +325,98 @@ class TestA2aClass:
         out = resolve_open_intents(lease_for(env), view_of(env), None, None)
         assert out.review_key == key
         assert out.review_code == ErrorCode.EFFECT_OUTCOME_UNKNOWN
+
+    def test_unsafe_probe_unknown_and_errors_and_review_retry(self) -> None:
+        # Sample: Probe throws RuntimeError or UNKNOWN. Run waits for review. Bad error re-raises.
+        from engine_support import Flaky
+
+        env1, key1 = crash_with_open(EffectClass.EXTERNAL_UNSAFE)
+        out1 = resolve_open_intents(
+            lease_for(env1), view_of(env1), None, Probe(ProbeStatus.UNKNOWN)
+        )
+        assert (out1.review_key, out1.review_code) == (key1, ErrorCode.EFFECT_OUTCOME_UNKNOWN)
+
+        class RaisingProbe:
+            def __init__(self, exc: Exception) -> None:
+                self.exc = exc
+
+            def probe(self, _k: str, _req: dict[str, Any]) -> ProbeResult:
+                raise self.exc
+
+        env2, key2 = crash_with_open(EffectClass.EXTERNAL_UNSAFE)
+        out2 = resolve_open_intents(
+            lease_for(env2), view_of(env2), None, RaisingProbe(RuntimeError("net"))
+        )
+        assert out2.review_key == key2
+
+        env3, _ = crash_with_open(EffectClass.EXTERNAL_UNSAFE)
+        with pytest.raises(AgencoveryError) as caught:
+            resolve_open_intents(
+                lease_for(env3),
+                view_of(env3),
+                None,
+                RaisingProbe(AgencoveryError(ErrorCode.BAD_ARGUMENT, "bad")),
+            )
+        assert caught.value.code == ErrorCode.BAD_ARGUMENT
+
+        env4 = make_env()
+        env4.claim("W1")
+        req_digest = env4.store.put_payload(tenant=TENANT, data=b"[1, 2]")
+        k4 = env4.key("email-non-dict")
+        env4.store.write_intent(
+            env4.run_id,
+            1,
+            tenant=TENANT,
+            effect_key=k4,
+            attempt=1,
+            safety_class=EffectClass.EXTERNAL_UNSAFE,
+            request_digest=req_digest,
+            request_payload_digest=req_digest,
+            reserve_micro_usd=0,
+        )
+        env4.clock.advance(31)
+        env4.claim("W2")
+        seen_req: list[dict[str, Any]] = []
+
+        class CaptureProbe:
+            def probe(self, _k: str, req: dict[str, Any]) -> ProbeResult:
+                seen_req.append(req)
+                return ProbeResult(ProbeStatus.NOT_FOUND, {})
+
+        assert resolve_open_intents(
+            lease_for(env4), view_of(env4), None, CaptureProbe()
+        ).resolved == (k4,)
+        assert seen_req == [{}]
+
+        env5, k5 = crash_with_open(EffectClass.EXTERNAL_UNSAFE)
+        resolve_open_intents(lease_for(env5), view_of(env5))
+        flaky = Flaky(env5.store)
+        flaky.fail["resolve_review"] = [ErrorCode.STORE_UNAVAILABLE]
+        sleeps: list[float] = []
+        ev = resolve_review(
+            flaky,  # type: ignore[arg-type]
+            tenant=TENANT,
+            run_id=env5.run_id,
+            effect_key=k5,
+            decision=Decision.CONTINUE,
+            actor="O-7",
+            sleep=sleeps.append,
+        )
+        assert ev.kind == EventKind.REVIEW_RESOLVED and sleeps == [0.05]
+
+        env6, k6 = crash_with_open(EffectClass.EXTERNAL_UNSAFE)
+        resolve_open_intents(lease_for(env6), view_of(env6))
+        flaky2 = Flaky(env6.store)
+        flaky2.fail["resolve_review"] = [ErrorCode.STORE_UNAVAILABLE] * 3
+        sleeps2: list[float] = []
+        with pytest.raises(AgencoveryError) as caught2:
+            resolve_review(
+                flaky2,  # type: ignore[arg-type]
+                tenant=TENANT,
+                run_id=env6.run_id,
+                effect_key=k6,
+                decision=Decision.STOP,
+                actor="O-7",
+                sleep=sleeps2.append,
+            )
+        assert caught2.value.code == ErrorCode.STORE_UNAVAILABLE and sleeps2 == [0.05, 0.10]

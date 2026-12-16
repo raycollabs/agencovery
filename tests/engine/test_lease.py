@@ -137,3 +137,39 @@ class TestLease:
             while not mine.lost and time.monotonic() < deadline:
                 time.sleep(0.005)
         assert mine.lost
+
+    def test_defaults_and_retry_sleep_schedule_and_non_error_beat(self) -> None:
+        # Sample: Default keeper uses 30 s lease, 10 s interval, 2 retries. Sleep waits 0.05, 0.10.
+        env = make_env()
+        env.claim()
+        defaults = LeaseKeeper(env.store, tenant=TENANT, run_id=env.run_id, generation=1)
+        assert (defaults.lease_seconds, defaults.interval, defaults.retries) == (30, 10.0, 2)
+        assert not defaults.lost
+
+        waits: list[float] = []
+        flaky = Flaky(env.store)
+        flaky.fail["get_run"] = [ErrorCode.STORE_UNAVAILABLE, ErrorCode.STORE_UNAVAILABLE]
+        retried = LeaseKeeper(
+            flaky,  # type: ignore[arg-type]
+            tenant=TENANT,
+            run_id=env.run_id,
+            generation=env.generation,
+            sleep=waits.append,
+        )
+        assert retried.call(flaky.get_run, env.run_id, tenant=TENANT).run_id == env.run_id
+        assert waits == [0.05, 0.10]
+
+        class Broken:
+            def heartbeat(self, *_a: object, **_kw: object) -> None:
+                raise RuntimeError("boom")
+
+        broken = LeaseKeeper(
+            Broken(),  # type: ignore[arg-type]
+            tenant=TENANT,
+            run_id=env.run_id,
+            generation=1,
+        )
+        assert broken.heartbeat_once() is False and broken.lost
+        flaky.calls["heartbeat"] = 0
+        retried.mark_lost()
+        assert retried.heartbeat_once() is False and flaky.calls["heartbeat"] == 0

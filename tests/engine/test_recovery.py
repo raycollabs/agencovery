@@ -103,8 +103,17 @@ class TestRecovery:
         assert found.runner is not None
         again = book(found.runner, 2)
         assert again.memo_hit and len(broker) == 2
-        kinds = [e.kind for e in env.store.read_events(env.run_id, tenant=TENANT)]
-        assert kinds.count(EventKind.RESTORED) == 1 and kinds.count(EventKind.RESUMED) == 1
+        events = env.store.read_events(env.run_id, tenant=TENANT)
+        restored = [e for e in events if e.kind == EventKind.RESTORED]
+        resumed = [e for e in events if e.kind == EventKind.RESUMED]
+        assert len(restored) == 1 and len(resumed) == 1
+        assert restored[0].body == {
+            "checkpoint_seq": cp.seq,
+            "blob_digest": cp.blob_digest,
+            "workspace_digest": cp.workspace_digest,
+        }
+        assert resumed[0].body == {"generation": 2, "checkpoint_seq": cp.seq, "resolved": 0}
+        assert found.lease.lease_seconds == 30
 
     def test_local_write_runs_again_on_restored_workspace(self, work: Path) -> None:
         # Sample: Crash during the write of booking.md. Restore C1. Write the file again. Same text.
@@ -182,12 +191,15 @@ class TestRecovery:
     ) -> None:
         # Sample: Restore C1 raises BLOB_NOT_FOUND. End LOST with SNAPSHOT_MISSING. No fallback.
         env, snap, old, new = setup(work)
-        checkpoint(env, snap, old)
+        cp = checkpoint(env, snap, old)
         snap.fail_with = fail
         found = recover_as(env, snap, new)
         assert found.run.state == state and found.run.end_code == code
-        kinds = [e.kind for e in env.store.read_events(env.run_id, tenant=TENANT)]
-        assert EventKind.RESTORE_FAILED in kinds and EventKind.RESUMED not in kinds
+        assert found.code == code and found.runner is None and not found.restored
+        events = env.store.read_events(env.run_id, tenant=TENANT)
+        failed = [e for e in events if e.kind == EventKind.RESTORE_FAILED]
+        assert len(failed) == 1 and failed[0].body == {"code": code.value, "checkpoint_seq": cp.seq}
+        assert EventKind.RESUMED not in [e.kind for e in events]
 
     def test_workspace_digest_mismatch_ends_failed(self, work: Path) -> None:
         # Sample: Restore C1 gives a changed workspace digest. End FAILED RESTORE_DIGEST_MISMATCH.
@@ -249,3 +261,96 @@ class TestRecovery:
         with pytest.raises(AgencoveryError) as caught:
             env.intent("lot-9", EffectClass.PURE_READ)
         assert caught.value.code == ErrorCode.STALE_GENERATION
+
+    def test_recovery_checks_snapshotter_and_reraises_unexpected_errors(self, work: Path) -> None:
+        # Sample: Checkpoint has blob but snapshotter is None. Raise BAD_ARGUMENT.
+        d1, d2, d3 = work / "d1", work / "d2", work / "d3"
+        for d in (d1, d2, d3):
+            d.mkdir()
+        env, snap, old, _ = setup(d1)
+        checkpoint(env, snap, old)
+        env.clock.advance(31)
+        with pytest.raises(AgencoveryError) as caught:
+            recover(env.store, tenant=TENANT, worker="W2", code_revisions=[REV])
+        assert caught.value.code == ErrorCode.BAD_ARGUMENT
+
+        env2, snap2, old2, new2 = setup(d2)
+        checkpoint(env2, snap2, old2)
+        snap2.fail_with = ErrorCode.STORE_UNAVAILABLE
+        with pytest.raises(AgencoveryError) as caught2:
+            recover_as(env2, snap2, new2)
+        assert caught2.value.code == ErrorCode.STORE_UNAVAILABLE
+
+        env3, snap3, old3, new3 = setup(d3)
+        cp = checkpoint(env3, snap3, old3)
+        from unittest.mock import patch
+
+        with (
+            patch.object(
+                env3.store,
+                "verify_chain",
+                side_effect=AgencoveryError(ErrorCode.STORE_UNAVAILABLE, "db"),
+            ),
+            pytest.raises(AgencoveryError) as caught3,
+        ):
+            recover_as(env3, snap3, new3, lease_seconds=30)
+        assert caught3.value.code == ErrorCode.STORE_UNAVAILABLE
+        assert cp.seq >= 1
+
+    def test_state_only_checkpoint_and_state_digest_mismatch_and_review_payload(
+        self, work: Path
+    ) -> None:
+        # Sample: State-only checkpoint restores state_payload. Wrong digest ends FAILED.
+        from unittest.mock import patch
+
+        d1, d2, d3 = work / "s1", work / "s2", work / "s3"
+        for d in (d1, d2, d3):
+            d.mkdir()
+
+        env1, _, _, _ = setup(d1)
+        payload = env1.store.put_payload(tenant=TENANT, data=b'{"step":2}')
+        cp = env1.store.checkpoint(
+            env1.run_id,
+            env1.generation,
+            tenant=TENANT,
+            state_digest=payload,
+            state_payload_digest=payload,
+            blob_digest=None,
+            workspace_digest=None,
+            pins_digest=digest_of({"model": "m-1"}),
+        )
+        found1 = recover_as(env1, None, Path("."))
+        assert found1.running and found1.restored and found1.state_payload == b'{"step":2}'
+        events1 = env1.store.read_events(env1.run_id, tenant=TENANT)
+        restored1 = [e for e in events1 if e.kind == EventKind.RESTORED]
+        resumed1 = [e for e in events1 if e.kind == EventKind.RESUMED]
+        assert restored1[0].body == {
+            "checkpoint_seq": cp.seq,
+            "blob_digest": None,
+            "workspace_digest": None,
+        }
+        assert resumed1[0].body == {"generation": 2, "checkpoint_seq": cp.seq, "resolved": 0}
+
+        env2, snap2, old2, new2 = setup(d2)
+        cp2 = checkpoint(env2, snap2, old2)
+        with patch.object(env2.store, "put_payload", return_value="sha256:" + "0" * 64):
+            found2 = recover_as(env2, snap2, new2)
+        assert (found2.run.state, found2.run.end_code, found2.code) == (
+            RunState.FAILED,
+            ErrorCode.RESTORE_DIGEST_MISMATCH,
+            ErrorCode.RESTORE_DIGEST_MISMATCH,
+        )
+        failed2 = [
+            e
+            for e in env2.store.read_events(env2.run_id, tenant=TENANT)
+            if e.kind == EventKind.RESTORE_FAILED
+        ]
+        assert failed2[0].body["checkpoint_seq"] == cp2.seq
+
+        env3, snap3, old3, new3 = setup(d3)
+        checkpoint(env3, snap3, old3)
+        env3.intent("email-1", EffectClass.EXTERNAL_UNSAFE)
+        found3 = recover_as(env3, snap3, new3)
+        assert found3.run.state == RunState.NEEDS_REVIEW
+        assert found3.runner is None and found3.restored and found3.code is None
+        assert found3.state_payload == b'{"turn":1}'

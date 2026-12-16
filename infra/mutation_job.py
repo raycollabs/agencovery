@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -7,6 +8,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = Path(__file__).with_name("mutation_targets.txt")
 SCORE_MIN = 75
+RUNNER = "python -m pytest -x -q --assert=plain tests/engine"
+COUNTER_RE = re.compile(
+    r"(\d+)/(\d+)\s+KILLED\s+(\d+)\s+TIMEOUT\s+(\d+)\s+"
+    r"SUSPICIOUS\s+(\d+)\s+SURVIVED\s+(\d+)\s+SKIPPED\s+(\d+)"
+)
 
 
 def target_lines() -> list[str]:
@@ -21,6 +27,14 @@ def target_lines() -> list[str]:
 
 def score_from_text(text: str) -> float | None:
     # Sample: Read "Mutation score: 80.0%". Return 80.0.
+    # Sample: Read "10/10 KILLED 8 TIMEOUT 0 SUSPICIOUS 0 SURVIVED 2 SKIPPED 0". Return 80.0.
+    matches = list(COUNTER_RE.finditer(text))
+    if matches:
+        _done, _total, killed, timeout, suspicious, survived, _skipped = (
+            int(value) for value in matches[-1].groups()
+        )
+        evaluated = killed + timeout + suspicious + survived
+        return (100.0 * (killed + timeout) / evaluated) if evaluated > 0 else None
     for line in text.splitlines():
         if "score" not in line.lower() or "%" not in line:
             continue
@@ -37,8 +51,18 @@ def score_from_text(text: str) -> float | None:
 
 def run_one(relative: str) -> int:
     # Sample: mutmut is missing. Print cannot run. Exit 1.
+    (ROOT / ".mutmut-cache").unlink(missing_ok=True)
     completed = subprocess.run(  # noqa: S603
-        [sys.executable, "-m", "mutmut", "run", f"--paths-to-mutate={relative}"],
+        [
+            sys.executable,
+            "-m",
+            "mutmut",
+            "run",
+            "--CI",
+            "--simple-output",
+            f"--paths-to-mutate={relative}",
+            f"--runner={RUNNER}",
+        ],
         cwd=ROOT,
         shell=False,
         check=False,

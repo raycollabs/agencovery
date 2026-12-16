@@ -2,6 +2,20 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## 0.3.0rc11 (2026-12-16)
+
+### Fixed
+
+- `bench/kill_matrix.py` raises `WAIT` from `60.0` to `120.0` seconds so busy CI runners do not hit `W1: timeout` during quick matrix runs.
+- `infra/requirements-dev.lock` is regenerated on Linux Python 3.13 (`pip-tools==7.7.0`) without Windows-only `colorama`, unblocking `supply-chain.yml` `git diff --exit-code` on `ubuntu-latest`.
+- `infra/mutation_job.py` and `infra/mutation_targets.txt` are updated for `mutmut==2.5.1` (`--CI --simple-output`, per-target `.mutmut-cache` reset, `tests/engine` runner, and valid targets `fold.py`, `recovery.py`, `unknown.py`, `lease.py`).
+- `infra/ACTIONS_PINS.md` marks verified `actions/checkout` and `actions/setup-python` SHAs (`VERIFIED (2026-12-15)`).
+
+### Added
+
+- `tests/infra/test_ci_scripts.py` tests CI helper scripts (`coverage_gate`, `mutation_job`, `postgres_ci`, `validate_workflows`).
+- Expanded engine tests in `tests/engine/test_lease.py`, `tests/engine/test_unknown.py`, and `tests/engine/test_recovery.py`, raising all four mutation targets above 75%.
+
 ## 0.3.0rc10 (2026-12-15)
 
 ### Fixed
