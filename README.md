@@ -1,23 +1,41 @@
 # Agencovery
 
-Agencovery is a Python library that gives crash recovery to AI agent runs. A run keeps an append-only event log. After a crash, a new worker claims the run, reads the log and continues. An effect with an unknown outcome is not repeated without a check.
+Agencovery is a Python library for recovering AI agent runs after a worker crashes. It records an intent before each effect and a receipt after it. A replacement worker can use that history to decide what to replay, what to check, and when to ask for review.
+
+## Try a crash and recovery
+
+From a source checkout with Python 3.11 to 3.13, install the library in your virtual environment.
+
+```bash
+python -m pip install -e .
+```
+
+Run the [trade booking demo](docs/demo.md).
+
+```bash
+python -m agencovery.cli demo
+```
+
+The first worker stops after the demo broker books the first lot but before the worker saves the receipt. The replacement worker retries with the same idempotency key. The broker recognizes that key and returns the original booking. Look for **2 bookings** in the ledger after both lots finish.
+
+## Examples and integrations
+
+| Start here | What to look for |
+| --- | --- |
+| [Batch jobs](examples/batch_jobs/) | Five of ten workers stop at different points. The [recorded run](examples/batch_jobs/PROOF.txt) finishes all ten jobs with 100 ledger entries and no duplicates. |
+| [Trade flows](examples/trade_flows/) | Follow 40 trades through a simulated Kafka topic and a transactional outbox. The [side-by-side run](examples/trade_flows/PROOF.txt) shows zero duplicate bookings with Agencovery and four with a naive retry. |
+| [LangGraph adapter](docs/modules/langgraph.md) | See how the adapter wraps a graph and inspect the [worker recovery test](tests/kill/test_langgraph_kill.py). |
+| [Deep Agents adapter](docs/modules/deepagents.md) | Follow the agent integration and inspect the [worker recovery test](tests/kill/test_deepagents_kill.py). |
+
+## How Tunrai resumed a DeepSeek session
+
+What happens if a worker stops just after it saves a design? In a Tunrai integration test with Agencovery v0.3.0rc9, we simulated that interruption immediately after the `DESIGN` checkpoint. A second worker claimed the run at generation 2 and finished the session.
+
+The session made **two live DeepSeek calls**. The event log contained **zero duplicate stage acceptances**, measured by effect key. The [trade-flow example](examples/trade_flows/PROOF.txt) checks duplicate bookings separately.
 
 ## Status
 
-- Version: 0.3.0rc8. Pre-alpha release candidate. It is not released.
-- No package is published. This repository is private.
-- The API can change without notice.
-- Facts about other tools in `docs/comparison.md` are UNVERIFIED.
-- Supported versions (target): Python 3.11 to 3.13, PostgreSQL 15 to 17, SQLite of those Python builds.
-
-## What the repository holds
-
-- Run model, ports and an in-memory store.
-- Stores: SQLite and PostgreSQL (optional extra `postgres`).
-- Engine: lease, effects, checkpoint, recovery and sweep.
-- Modules: snapshot, filesystem blob store, redaction, generic adapter and a command line tool.
-- Demo: `examples/trade_booking`. See `docs/demo.md`.
-- Documents: `docs/` (concepts, guarantees, stores, threat model and one page for each module).
+The [v0.3.0 source](https://github.com/raycollabs/agencovery/tree/v0.3.0) supports in-memory storage, SQLite and optional PostgreSQL. The API can change before 1.0. See the [version policy](docs/versioning.md), [guarantees](docs/guarantees.md) and [threat model](docs/threat-model.md).
 
 ## Checks
 
