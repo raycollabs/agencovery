@@ -31,6 +31,7 @@ from agencovery.model import (
     first_prev_digest,
     payload_address,
     require_digest,
+    require_tenant,
     segment_root,
 )
 from agencovery.model.digest import (
@@ -546,9 +547,10 @@ class MemoryStore(CacheMixin):
             return self._view(self._get(run_id, tenant))
 
     def claim(
-        self, *, worker: str, code_revisions: list[str], lease_seconds: int = 30
+        self, *, tenant: str, worker: str, code_revisions: list[str], lease_seconds: int = 30
     ) -> Claim | None:
-        # Sample: Claim R-TRADE-0042 as W1. Get generation 1. Claim again as W2. Get none.
+        # Sample: Claim R-TRADE-0042 for T-ACME as W1. Never return or mutate a T-BETA run.
+        scoped_tenant = require_tenant(tenant)
         _lease(lease_seconds)
         _name(worker, "worker")
         if not isinstance(code_revisions, list | tuple) or not code_revisions:
@@ -559,6 +561,8 @@ class MemoryStore(CacheMixin):
         with self._lock:
             now = self._now()
             for run in sorted(self._runs.values(), key=lambda r: (r.created_at, r.run_id)):
+                if run.tenant != scoped_tenant:
+                    continue
                 if run.code_revision not in code_revisions:
                     continue
                 expired = run.state in ACTIVE_STATES and parse_rfc3339(run.lease_until or "") < now
@@ -1304,31 +1308,44 @@ class MemoryStore(CacheMixin):
             self._commit(run, event)
             return count
 
-    def _expire_payloads(self, now: datetime) -> None:
+    def _expire_payloads(self, now: datetime, *, tenant: str | None = None) -> None:
         # Sample: DR-7 expired 1 h ago and no live run names it. Purge it. Write 1 audit row.
         # Sample: DR-8 expired but a RUNNING run names it. Keep it. Write no audit row.
         live: dict[str, set[str]] = {}
         for run in self._runs.values():
+            if tenant is not None and run.tenant != tenant:
+                continue
             if run.state not in END_STATES:
                 live.setdefault(run.tenant, set()).update(self._payload_refs(run))
-        for (tenant, digest), expiry in sorted(self._payload_expiry.items()):
-            if parse_rfc3339(expiry) > now or digest in live.get(tenant, set()):
+        for (row_tenant, digest), expiry in sorted(self._payload_expiry.items()):
+            if tenant is not None and row_tenant != tenant:
                 continue
-            del self._payload_expiry[(tenant, digest)]
-            if self._payloads.get((tenant, digest)) is None:
+            if parse_rfc3339(expiry) > now or digest in live.get(row_tenant, set()):
                 continue
-            self._payloads[(tenant, digest)] = None
+            del self._payload_expiry[(row_tenant, digest)]
+            if self._payloads.get((row_tenant, digest)) is None:
+                continue
+            self._payloads[(row_tenant, digest)] = None
             self._purge_audit.append(
-                {"tenant": tenant, "digest": digest, "actor": "sweep", "reason": "retention"}
+                {"tenant": row_tenant, "digest": digest, "actor": "sweep", "reason": "retention"}
             )
 
-    def sweep(self) -> list[str]:
+    def sweep(self, *, tenant: str | None = None, global_maintenance: bool = False) -> list[str]:
         # Sample: Sweep a RUNNING run with expired lease, recovery on. Get its ID. State PENDING.
+        # Sample: Sweep with tenant="T-ACME". Never touch T-BETA runs or payloads.
+        if tenant is None and not global_maintenance:
+            raise AgencoveryError(
+                ErrorCode.TENANT_SCOPE_REQUIRED,
+                "sweep requires tenant or explicit global_maintenance=True",
+            )
+        scoped_tenant = require_tenant(tenant) if tenant is not None else None
         ended: list[str] = []
         with self._lock:
             now = self._now()
-            self._expire_payloads(now)
+            self._expire_payloads(now, tenant=scoped_tenant)
             for run in sorted(self._runs.values(), key=lambda r: (r.created_at, r.run_id)):
+                if scoped_tenant is not None and run.tenant != scoped_tenant:
+                    continue
                 if run.state not in ACTIVE_STATES or parse_rfc3339(run.lease_until or "") >= now:
                     continue
                 if not self._end_expired(run):

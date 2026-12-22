@@ -12,6 +12,7 @@ from agencovery.model import (
     EventKind,
     RunState,
     RunView,
+    require_tenant,
 )
 from agencovery.ports import Reconciler, RunStore, Snapshotter
 
@@ -72,12 +73,25 @@ def recover(
 ) -> RecoveryResult | None:
     # Sample: W2 claims R-TRADE-0042 after W1 died. Restore checkpoint C1. State RUNNING. RESUMED.
     # Sample: The blob of C1 is gone. End LOST with SNAPSHOT_MISSING. Restore never tries C0.
-    admit_claim(admission, ClaimRequest(worker, tuple(code_revisions), lease_seconds))
-    claim = store.claim(worker=worker, code_revisions=code_revisions, lease_seconds=lease_seconds)
+    expected_tenant = require_tenant(tenant)
+    admit_claim(
+        admission, ClaimRequest(worker, tuple(code_revisions), lease_seconds, expected_tenant)
+    )
+    claim = store.claim(
+        tenant=expected_tenant,
+        worker=worker,
+        code_revisions=code_revisions,
+        lease_seconds=lease_seconds,
+    )
     if claim is None:
         return None
     run = claim.run
-    tenant = run.tenant
+    if run.tenant != expected_tenant:
+        raise AgencoveryError(
+            ErrorCode.TENANT_MISMATCH,
+            f"claim returned tenant {run.tenant!r} for requested {expected_tenant!r}",
+        )
+    tenant = expected_tenant
     lease = LeaseKeeper(
         store,
         tenant=tenant,

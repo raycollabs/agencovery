@@ -13,6 +13,7 @@ from agencovery.model import (
     RunView,
     check_transition,
     digest_of,
+    require_tenant,
 )
 from agencovery.model.digest import rfc3339
 from agencovery.store.memory import (
@@ -149,9 +150,10 @@ class RunOps(Base):
         return self._run(work)
 
     def claim(
-        self, *, worker: str, code_revisions: list[str], lease_seconds: int = 30
+        self, *, tenant: str, worker: str, code_revisions: list[str], lease_seconds: int = 30
     ) -> Claim | None:
-        # Sample: Claim R-TRADE-0042 as W1. Get generation 1. Claim again as W2. Get none.
+        # Sample: Claim R-TRADE-0042 for T-ACME as W1. Never select or mutate a T-BETA run.
+        scoped_tenant = require_tenant(tenant)
         _lease(lease_seconds)
         _name(worker, "worker")
         if not isinstance(code_revisions, list | tuple) or not code_revisions:
@@ -165,14 +167,17 @@ class RunOps(Base):
             now = tx.now()
             while True:
                 run = tx.one(
-                    "SELECT * FROM agc_runs WHERE code_revision = ANY(%s) AND (state = 'PENDING' "
+                    "SELECT * FROM agc_runs WHERE tenant = %s AND code_revision = ANY(%s) "
+                    "AND (state = 'PENDING' "
                     "OR (state IN ('RUNNING', 'RECOVERING') AND lease_until < %s "
                     "AND recovery_policy = 'ON')) ORDER BY created_at, run_id LIMIT 1 "
                     "FOR UPDATE SKIP LOCKED",
-                    (revisions, now),
+                    (scoped_tenant, revisions, now),
                 )
                 if run is None:
                     return None
+                if run["tenant"] != scoped_tenant:
+                    raise AgencoveryError(ErrorCode.TENANT_MISMATCH, str(run["run_id"]))
                 previous = run["owner"]
                 old_state = RunState(run["state"])
                 expired = old_state in ACTIVE_STATES
@@ -219,16 +224,31 @@ class RunOps(Base):
 
         return self._run(work)
 
-    def sweep(self) -> list[str]:
+    def sweep(self, *, tenant: str | None = None, global_maintenance: bool = False) -> list[str]:
         # Sample: Sweep a RUNNING run with expired lease, recovery on. Get its ID. State PENDING.
+        if tenant is None and not global_maintenance:
+            raise AgencoveryError(
+                ErrorCode.TENANT_SCOPE_REQUIRED,
+                "sweep requires tenant or explicit global_maintenance=True",
+            )
+        scoped_tenant = require_tenant(tenant) if tenant is not None else None
         done: list[str] = []
 
         def work(tx: Tx) -> str | None:
-            run = tx.one(
-                "SELECT * FROM agc_runs WHERE state IN ('RUNNING', 'RECOVERING') "
-                "AND lease_until < %s ORDER BY created_at, run_id LIMIT 1 FOR UPDATE SKIP LOCKED",
-                (tx.now(),),
-            )
+            if scoped_tenant is not None:
+                run = tx.one(
+                    "SELECT * FROM agc_runs WHERE tenant = %s "
+                    "AND state IN ('RUNNING', 'RECOVERING') AND lease_until < %s "
+                    "ORDER BY created_at, run_id LIMIT 1 FOR UPDATE SKIP LOCKED",
+                    (scoped_tenant, tx.now()),
+                )
+            else:
+                run = tx.one(
+                    "SELECT * FROM agc_runs WHERE state IN ('RUNNING', 'RECOVERING') "
+                    "AND lease_until < %s ORDER BY created_at, run_id LIMIT 1 "
+                    "FOR UPDATE SKIP LOCKED",
+                    (tx.now(),),
+                )
             if run is None:
                 return None
             if not end_expired(tx, run):
@@ -240,5 +260,6 @@ class RunOps(Base):
 
         while (found := self._run(work)) is not None:
             done.append(found)
-        self._expire_payloads()
+        if scoped_tenant is None:
+            self._expire_payloads()
         return done

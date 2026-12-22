@@ -11,6 +11,7 @@ from agencovery.model import (
     EffectState,
     ErrorCode,
     EventKind,
+    require_tenant,
 )
 from agencovery.ports import BlobStore, RunStore
 
@@ -83,6 +84,8 @@ def sweep(
     store: RunStore,
     *,
     now: datetime,
+    tenant: str | None = None,
+    global_maintenance: bool = False,
     runs: Iterable[tuple[str, str]] | None = None,
     blobs: BlobStore | None = None,
     candidates: Iterable[BlobEntry] = (),
@@ -94,21 +97,46 @@ def sweep(
     # Sample: Blob D9 has no checkpoint and is 2 hours old. Delete it with actor and reason.
     # Sample: Blob D8 is 5 minutes old. Keep it. A checkpoint row can still come.
     # Sample: Run list holds 1 of 2 runs and complete is False. Delete no blob. Keep all.
-    report = SweepReport(expired_runs=list(store.sweep()))
+    # Sample: Sweep as T-ACME without global_maintenance. Never touch T-BETA runs or delete blobs.
+    if tenant is None and not global_maintenance:
+        raise AgencoveryError(
+            ErrorCode.TENANT_SCOPE_REQUIRED,
+            "sweep requires tenant or explicit global_maintenance=True",
+        )
+    scoped_tenant = require_tenant(tenant) if tenant is not None else None
     known = list(runs) if runs is not None else None
+    if scoped_tenant is not None and known is not None:
+        for run_tenant, run_id in known:
+            if run_tenant != scoped_tenant:
+                raise AgencoveryError(
+                    ErrorCode.TENANT_MISMATCH,
+                    f"run {run_id} belongs to {run_tenant!r}, outside {scoped_tenant!r}",
+                )
     entries = list(candidates)
     if entries and (blobs is None or known is None):
         raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "blobs and runs")
+    report = SweepReport(
+        expired_runs=list(
+            store.sweep(tenant=scoped_tenant, global_maintenance=global_maintenance)
+        )
+    )
     referenced: set[str] = set()
-    for tenant, run_id in known or []:
-        events = store.read_events(run_id, tenant=tenant)
+    for run_tenant, run_id in known or []:
+        events = store.read_events(run_id, tenant=run_tenant)
         for event in events:
             blob = event.body.get("blob_digest") if event.kind == EventKind.CHECKPOINT else None
             if isinstance(blob, str):
                 referenced.add(blob)
     limit = now - timedelta(seconds=grace_seconds)
+    # A partial tenant listing cannot prove a shared blob is orphaned.
+    can_delete_blobs = global_maintenance and complete
     for entry in entries:
-        if blobs is None or not complete or entry.digest in referenced or entry.created_at > limit:
+        if (
+            blobs is None
+            or not can_delete_blobs
+            or entry.digest in referenced
+            or entry.created_at > limit
+        ):
             report.kept_blobs += 1
             continue
         try:
@@ -119,11 +147,11 @@ def sweep(
             report.missing_blobs.append(entry.digest)
             continue
         report.deleted_blobs.append(entry.digest)
-    for tenant, run_id in (known or [])[:sample]:
-        events = store.read_events(run_id, tenant=tenant)
-        rows = store.read_effects(run_id, tenant=tenant)
+    for run_tenant, run_id in (known or [])[:sample]:
+        events = store.read_events(run_id, tenant=run_tenant)
+        rows = store.read_effects(run_id, tenant=run_tenant)
         report.projection_mismatches += _mismatches(run_id, _segments(run_id, events), rows)
-        view = store.get_run(run_id, tenant=tenant)
+        view = store.get_run(run_id, tenant=run_tenant)
         open_count = sum(1 for r in rows if r.state == EffectState.INTENT)
         if view.state in END_STATES and open_count:
             report.open_intents_in_ended_runs.append((run_id, open_count))

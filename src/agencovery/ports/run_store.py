@@ -38,7 +38,7 @@ class RunStore(Protocol):
     def get_run(self, run_id: str, *, tenant: str) -> RunView: ...
 
     def claim(
-        self, *, worker: str, code_revisions: list[str], lease_seconds: int = 30
+        self, *, tenant: str, worker: str, code_revisions: list[str], lease_seconds: int = 30
     ) -> Claim | None: ...
 
     def heartbeat(
@@ -156,7 +156,9 @@ class RunStore(Protocol):
 
     def purge_payloads(self, run_id: str, *, tenant: str, actor: str, reason: str) -> int: ...
 
-    def sweep(self) -> list[str]: ...
+    def sweep(
+        self, *, tenant: str | None = None, global_maintenance: bool = False
+    ) -> list[str]: ...
 
     def open_gate(
         self,

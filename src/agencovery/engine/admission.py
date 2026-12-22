@@ -9,6 +9,7 @@ class ClaimRequest:
     worker: str
     code_revisions: tuple[str, ...]
     lease_seconds: int
+    tenant: str = ""
 
 
 @dataclass(frozen=True)
