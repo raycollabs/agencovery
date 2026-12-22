@@ -6,6 +6,7 @@ from typing import Any
 
 from agencovery.engine.fold import FoldedEffect, FoldView
 from agencovery.engine.lease import LeaseKeeper
+from agencovery.engine.payload_policy import PayloadPolicy
 from agencovery.model import (
     AgencoveryError,
     Decision,
@@ -27,6 +28,7 @@ REVIEW_RETRIES = 2
 @dataclass(frozen=True)
 class UnknownPolicy:
     hold: frozenset[EffectClass] = frozenset()
+    require_definitive_not_found: bool = False
 
 
 @dataclass(frozen=True)
@@ -51,10 +53,16 @@ def _settle(
     *,
     result: dict[str, Any] | None = None,
     actor: str = ENGINE_ACTOR,
+    payload_policy: PayloadPolicy | None = None,
 ) -> None:
     digest = payload = None
     if result is not None:
-        data = canonical_json(result)
+        clean = (
+            dict(payload_policy.minimize_result(result).redacted_body)
+            if payload_policy is not None
+            else result
+        )
+        data = canonical_json(clean)
         payload = lease.call(lease.store.put_payload, tenant=lease.tenant, data=data)
         digest = payload
     lease.call(
@@ -90,7 +98,11 @@ def _headroom(lease: LeaseKeeper) -> int:
 
 
 def _unsafe(
-    lease: LeaseKeeper, effect: FoldedEffect, reconciler: Reconciler | None
+    lease: LeaseKeeper,
+    effect: FoldedEffect,
+    reconciler: Reconciler | None,
+    policy: UnknownPolicy,
+    payload_policy: PayloadPolicy | None = None,
 ) -> tuple[Decision, dict[str, Any] | None] | None:
     # Sample: Open email E-9. The probe finds it. Get HAPPENED with the probe result.
     if reconciler is None:
@@ -102,8 +114,18 @@ def _unsafe(
     except Exception:
         return None
     if probe.status == ProbeStatus.FOUND:
-        return Decision.HAPPENED, dict(probe.result)
+        raw = dict(probe.result)
+        if payload_policy is not None:
+            try:
+                raw = dict(payload_policy.minimize_result(raw).redacted_body)
+            except AgencoveryError:
+                return None
+        return Decision.HAPPENED, raw
     if probe.status == ProbeStatus.NOT_FOUND:
+        if probe.result.get("definitive") is False or (
+            policy.require_definitive_not_found and probe.result.get("definitive") is not True
+        ):
+            return None
         return Decision.NOT_HAPPENED, None
     return None
 
@@ -113,6 +135,7 @@ def resolve_open_intents(
     view: FoldView,
     policy: UnknownPolicy | None = None,
     reconciler: Reconciler | None = None,
+    payload_policy: PayloadPolicy | None = None,
 ) -> UnknownOutcome:
     # Sample: Crash in a model call that reserved 40000. Mark HELD_UNKNOWN. The reserve stays held.
     # Sample: Same crash with a cap of 60000. No room for a retry. NEEDS_REVIEW MODEL_CALL_UNKNOWN.
@@ -134,19 +157,28 @@ def resolve_open_intents(
         if cls == EffectClass.MODEL_CALL:
             if held or effect.reserve_micro_usd > _headroom(lease):
                 return _review(lease, effect, ErrorCode.MODEL_CALL_UNKNOWN)
-            _settle(lease, effect, Decision.HELD_UNKNOWN, actor=actor)
+            _settle(lease, effect, Decision.HELD_UNKNOWN, actor=actor, payload_policy=payload_policy)
         elif (
             cls in (EffectClass.EXTERNAL_UNSAFE, EffectClass.A2A_CALL)
             and effect.key not in view.continued
         ):
-            found = None if held else _unsafe(lease, effect, reconciler)
+            found = (
+                None if held else _unsafe(lease, effect, reconciler, policy, payload_policy)
+            )
             if found is None:
                 return _review(lease, effect, ErrorCode.EFFECT_OUTCOME_UNKNOWN)
-            _settle(lease, effect, found[0], result=found[1], actor=actor)
+            _settle(
+                lease,
+                effect,
+                found[0],
+                result=found[1],
+                actor=actor,
+                payload_policy=payload_policy,
+            )
         elif held:
             return _review(lease, effect, ErrorCode.EFFECT_OUTCOME_UNKNOWN)
         else:
-            _settle(lease, effect, Decision.NOT_HAPPENED, actor=actor)
+            _settle(lease, effect, Decision.NOT_HAPPENED, actor=actor, payload_policy=payload_policy)
         done.append(effect.key)
     return UnknownOutcome(resolved=tuple(done))
 
@@ -174,6 +206,7 @@ def resolve_review(
     result: dict[str, Any] | None = None,
     stop_state: RunState = RunState.FAILED,
     review_seq: int | None = None,
+    payload_policy: PayloadPolicy | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Event:
     # Sample: Operator O-7 settles booking B-77 as HAPPENED with a result. The run is PENDING.
@@ -186,8 +219,13 @@ def resolve_review(
         review_seq = _review_seq(store, run_id, tenant, effect_key)
     digest = payload = None
     if result is not None:
-        data = canonical_json(result)
-        digest = digest_of(result)
+        clean = (
+            dict(payload_policy.minimize_result(result).redacted_body)
+            if payload_policy is not None
+            else result
+        )
+        data = canonical_json(clean)
+        digest = digest_of(clean)
         payload = store.put_payload(tenant=tenant, data=data)
     tries = 0
     while True:

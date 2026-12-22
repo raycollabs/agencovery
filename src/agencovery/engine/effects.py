@@ -6,6 +6,7 @@ from typing import Any
 from agencovery.engine.admission import AdmissionHook, EffectRequest, admit_effect
 from agencovery.engine.fold import SUPERSEDED_NOTE, FoldView, MemoEntry, fold
 from agencovery.engine.lease import LeaseKeeper
+from agencovery.engine.payload_policy import PayloadPolicy
 from agencovery.model import (
     AgencoveryError,
     DefiniteFailure,
@@ -46,10 +47,12 @@ class EffectRunner:
         lease: LeaseKeeper,
         view: FoldView | None = None,
         admission: AdmissionHook | None = None,
+        payload_policy: PayloadPolicy | None = None,
     ) -> None:
         # Sample: Make a runner for R-TRADE-0042 with a fold that holds lot 1. Lot 1 is in the memo.
         self.lease = lease
         self.admission = admission
+        self.payload_policy = payload_policy
         self.store = lease.store
         self.view = view or FoldView(lease.run_id)
         self.memo: dict[str, MemoEntry] = dict(self.view.memo)
@@ -89,6 +92,40 @@ class EffectRunner:
         # Sample: Put the lot-1 result of keyed tenant T-ACME. Get the HMAC address of the store.
         data = canonical_json(value)
         return self.lease.call(self.store.put_payload, tenant=self.lease.tenant, data=data)
+
+    def _safe_request(
+        self, request: dict[str, Any], safety_class: EffectClass
+    ) -> tuple[str, dict[str, Any]]:
+        if self.payload_policy is None:
+            return digest_of(request), request
+        safe = self.payload_policy.minimize_request(request, operation_kind=safety_class.value)
+        return safe.identity_digest, dict(safe.redacted_body)
+
+    def _safe_result(self, result: dict[str, Any]) -> dict[str, Any]:
+        if self.payload_policy is None:
+            return result
+        safe = self.payload_policy.minimize_result(result)
+        return dict(safe.redacted_body)
+
+    def _reload_committed_receipt(
+        self, key: str, attempt: int, request_digest: str, safety_class: EffectClass
+    ) -> Recorded | None:
+        # Reload authoritative receipts before propagating a write error or probing.
+        self._refresh()
+        found = self.memo.get(key)
+        if found is not None and found.attempt == attempt and found.request_digest == request_digest:
+            return self._load(found)
+        records = [
+            r
+            for r in self.store.read_effects(self.lease.run_id, tenant=self.lease.tenant)
+            if r.effect_key == key and r.attempt == attempt and r.state == EffectState.RECEIPTED
+        ]
+        if records and records[0].outcome == Outcome.OK:
+            rec = records[0]
+            if found is not None and found.request_digest == request_digest:
+                return self._load(found)
+            return Recorded(key, attempt, None, rec.result_digest, True)
+        return None
 
     def _load(self, entry: MemoEntry) -> Recorded:
         result: dict[str, Any] | None = None
@@ -155,7 +192,7 @@ class EffectRunner:
         # Sample: Book lot 1 of B-77 once. Run the same step again. The second run calls nothing.
         # Sample: Reserve 120000 with a cap of 100000. Raise BUDGET_EXCEEDED. No intent. No call.
         self.lease.check()
-        request_digest = digest_of(request)
+        request_digest, stored_request = self._safe_request(request, safety_class)
         name = self.step_name(step)
         key = self.key_for(name)
         entry = self.memo.get(key)
@@ -166,7 +203,7 @@ class EffectRunner:
         if entry is not None:
             self._diverge(key)
             key = self.key_for(name)
-        return self._live(key, safety_class, request, request_digest, call, reserve_micro_usd)
+        return self._live(key, safety_class, stored_request, request_digest, call, reserve_micro_usd)
 
     def _live(
         self,
@@ -184,7 +221,6 @@ class EffectRunner:
             self.admission,
             EffectRequest(lease.run_id, key, safety_class, request_digest, reserve),
         )
-        request_payload = self._put(request)
         records = [
             r
             for r in lease.call(store.read_effects, lease.run_id, tenant=lease.tenant)
@@ -193,6 +229,7 @@ class EffectRunner:
         if safety_class in OPEN_ON_RAISE and any(r.state == EffectState.INTENT for r in records):
             # Sample: Lot 1 timed out and the intent is open. Book it again. Raise UNKNOWN.
             raise AgencoveryError(ErrorCode.EFFECT_OUTCOME_UNKNOWN, key)
+        request_payload = self._put(request)
         attempt = max((r.attempt for r in records), default=0) + 1
         try:
             lease.call(
@@ -228,12 +265,43 @@ class EffectRunner:
         lease, store = self.lease, self.store
         done = EffectResult({})
         try:
+            if lease.is_cancelled():
+                raise AgencoveryError(ErrorCode.DISPATCH_CANCELLED, key)
             out = call(key)
             if not isinstance(out, EffectResult):
                 raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "call result")
             done = out
-            payload = self._put(done.result)
+            safe_result = self._safe_result(done.result)
+            payload = self._put(safe_result)
             result_digest = payload
+        except AgencoveryError as error:
+            if error.code == ErrorCode.REDACTION_FAILED and safety_class in OPEN_ON_RAISE:
+                # Late redaction failure after a call: store zero raw data and keep intent open.
+                raise
+            if error.code == ErrorCode.STORE_UNAVAILABLE and safety_class in OPEN_ON_RAISE:
+                # Result storage failed after target acceptance: keep intent open for reconciliation.
+                raise
+            billed = safety_class == EffectClass.MODEL_CALL and done.charge_micro_usd > 0
+            if (
+                safety_class in OPEN_ON_RAISE
+                and not billed
+                and not isinstance(error, DefiniteFailure)
+            ):
+                raise
+            lease.call(
+                store.write_receipt,
+                lease.run_id,
+                lease.generation,
+                tenant=lease.tenant,
+                effect_key=key,
+                attempt=attempt,
+                outcome=Outcome.ERROR,
+                error_class=type(error).__name__,
+                result_digest=None,
+                result_payload_digest=None,
+                charge_micro_usd=done.charge_micro_usd,
+            )
+            raise
         except Exception as error:
             billed = safety_class == EffectClass.MODEL_CALL and done.charge_micro_usd > 0
             if (
@@ -257,21 +325,34 @@ class EffectRunner:
                 charge_micro_usd=done.charge_micro_usd,
             )
             raise
-        lease.call(
-            store.write_receipt,
-            lease.run_id,
-            lease.generation,
-            tenant=lease.tenant,
-            effect_key=key,
-            attempt=attempt,
-            outcome=Outcome.OK,
-            error_class=None,
-            result_digest=result_digest,
-            result_payload_digest=payload,
-            charge_micro_usd=done.charge_micro_usd,
-            usage=done.usage,
-        )
+        try:
+            lease.call(
+                store.write_receipt,
+                lease.run_id,
+                lease.generation,
+                tenant=lease.tenant,
+                effect_key=key,
+                attempt=attempt,
+                outcome=Outcome.OK,
+                error_class=None,
+                result_digest=result_digest,
+                result_payload_digest=payload,
+                charge_micro_usd=done.charge_micro_usd,
+                usage=done.usage,
+            )
+        except AgencoveryError as error:
+            if error.code in (ErrorCode.STORE_UNAVAILABLE, ErrorCode.ALREADY_RECORDED):
+                # Uncertain receipt commit: reload authoritative store before failing.
+                try:
+                    recovered = self._reload_committed_receipt(
+                        key, attempt, request_digest, safety_class
+                    )
+                except AgencoveryError:
+                    recovered = None
+                if recovered is not None:
+                    return recovered
+            raise
         self.memo[key] = MemoEntry(
             key, attempt, request_digest, result_digest, payload, safety_class
         )
-        return Recorded(key, attempt, done.result, result_digest, False)
+        return Recorded(key, attempt, safe_result, result_digest, False)
