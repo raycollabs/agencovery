@@ -44,6 +44,16 @@ class ErrorCode(StrEnum):
     STALE_DECISION = auto()
     REPLAY_DIVERGED = auto()
     RUN_NOT_RECOVERABLE = auto()
+    TENANT_SCOPE_REQUIRED = auto()
+    TENANT_MISMATCH = auto()
+    UNSAFE_PAYLOAD = auto()
+    REDACTION_FAILED = auto()
+    OPERATION_CONFLICT = auto()
+    DISPATCH_CANCELLED = auto()
+    ANCHOR_MISSING = auto()
+    ANCHOR_MISMATCH = auto()
+    ANCHOR_ROLLBACK = auto()
+    ANCHOR_STALE = auto()
 
 
 class AgencoveryError(Exception):
