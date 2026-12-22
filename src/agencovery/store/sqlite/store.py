@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any, Concatenate, ParamSpec, TypeVar
 
+from agencovery import __version__
 from agencovery.model import AgencoveryError, ErrorCode
 from agencovery.ports import RunStore
 from agencovery.registry import AdapterDescriptor
@@ -156,7 +157,7 @@ def open_sqlite(url: str) -> RunStore:
 DESCRIPTOR = AdapterDescriptor(
     name="store.sqlite",
     port="RunStore",
-    version="0.3.0rc8",
+    version=__version__,
     capabilities=frozenset({"single-host", "durable"}),
     schemes=("sqlite",),
     factory=open_sqlite,

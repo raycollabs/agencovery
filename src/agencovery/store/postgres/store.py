@@ -1,5 +1,6 @@
 from collections.abc import Callable, Mapping
 
+from agencovery import __version__
 from agencovery.model import AgencoveryError, ErrorCode
 from agencovery.ports import RunStore
 from agencovery.registry import AdapterDescriptor
@@ -67,7 +68,7 @@ def open_postgres(url: str) -> RunStore:
 DESCRIPTOR = AdapterDescriptor(
     name="store.postgres",
     port="RunStore",
-    version="0.3.0rc8",
+    version=__version__,
     capabilities=frozenset({"durable", "multi-process"}),
     schemes=("postgres", "postgresql"),
     factory=open_postgres,

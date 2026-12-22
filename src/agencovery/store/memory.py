@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, TypeVar
 
+from agencovery import __version__
 from agencovery.model import (
     ACTIVE_STATES,
     END_STATES,
@@ -1513,7 +1514,7 @@ def open_memory(url: str) -> RunStore:
 DESCRIPTOR = AdapterDescriptor(
     name="store.memory",
     port="RunStore",
-    version="0.3.0rc8",
+    version=__version__,
     capabilities=frozenset({"volatile"}),
     schemes=("memory",),
     factory=open_memory,
