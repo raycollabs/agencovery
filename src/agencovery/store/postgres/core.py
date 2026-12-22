@@ -129,7 +129,7 @@ def save_run(tx: Tx, run: dict[str, Any]) -> None:
     tx.run(
         "UPDATE agc_runs SET state = %s, generation = %s, owner = %s, lease_until = %s, "
         "resume_count = %s, cancel_requested = %s, last_checkpoint_seq = %s, last_seq = %s, "
-        "end_code = %s, wait_code = %s, totals_dirty = %s WHERE run_id = %s",
+        "end_code = %s, wait_code = %s, totals_dirty = %s WHERE run_id = %s AND tenant = %s",
         (
             run["state"],
             run["generation"],
@@ -143,6 +143,7 @@ def save_run(tx: Tx, run: dict[str, Any]) -> None:
             run["wait_code"],
             run["totals_dirty"],
             run["run_id"],
+            run["tenant"],
         ),
     )
 

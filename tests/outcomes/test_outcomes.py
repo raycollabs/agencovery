@@ -40,7 +40,7 @@ def _setup(tmp_path: Path) -> tuple[MemoryStore, str, LeaseKeeper]:
         requester="req",
         principal="prin",
     )
-    claim = store.claim(worker="W1", code_revisions=[REV])  # type: ignore[call-arg]
+    claim = store.claim(tenant="T-ACME", worker="W1", code_revisions=[REV])
     assert claim is not None
     lease = LeaseKeeper(store, tenant="T-ACME", run_id=run_id, generation=claim.run.generation)
     return store, run_id, lease

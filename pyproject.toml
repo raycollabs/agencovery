@@ -70,5 +70,5 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests", "tools"]
 addopts = "-ra"
-python_classes = ["Test*", "ForkTests"]
+python_classes = ["Test*", "ForkTests", "G*Tests"]
 markers = ["postgres: needs a PostgreSQL server (set AGENCOVERY_TEST_PG_DSN)"]
