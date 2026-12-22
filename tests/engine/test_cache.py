@@ -69,7 +69,7 @@ def start(store: Any, request_key: str) -> ModelCache:
         requester=REQUESTER,
         principal=PRINCIPAL,
     )
-    claim = store.claim(worker="W1", code_revisions=[REV], lease_seconds=30)
+    claim = store.claim(tenant=TENANT, worker="W1", code_revisions=[REV], lease_seconds=30)
     lease = LeaseKeeper(
         store,
         tenant=TENANT,

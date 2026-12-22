@@ -90,7 +90,8 @@ class TestSupersede:
 
 class TestTenantScope:
     def test_recover_uses_the_tenant_of_the_claimed_run(self) -> None:
-        # Sample: T-BETA has run B-81. A worker calls recover with T-ACME. The lease uses T-BETA.
+        # Sample: T-BETA has run B-81. A worker calls recover with T-ACME -> None.
+        # Calling recover with T-BETA claims B-81 and uses T-BETA on the lease.
         store = MemoryStore()
         run_id = store.create_run(
             tenant="T-BETA",
@@ -104,7 +105,8 @@ class TestTenantScope:
             recovery_policy=RecoveryPolicy.ON,
             max_resumes=3,
         )
-        found = recover(store, tenant=TENANT, worker="W1", code_revisions=[REV])
+        assert recover(store, tenant=TENANT, worker="W1", code_revisions=[REV]) is None
+        found = recover(store, tenant="T-BETA", worker="W1", code_revisions=[REV])
         assert found is not None and found.running
         assert found.lease.tenant == "T-BETA" and found.run.run_id == run_id
 

@@ -40,7 +40,9 @@ class Env:
 
     def claim(self, worker: str = "W1", lease: int = 30) -> Claim:
         # Sample: Claim R-TRADE-0042 as W1 for 30 s. Get generation 1 and state RUNNING.
-        found = self.store.claim(worker=worker, code_revisions=[REV], lease_seconds=lease)
+        found = self.store.claim(
+            tenant=TENANT, worker=worker, code_revisions=[REV], lease_seconds=lease
+        )
         assert found is not None
         self.generation = found.run.generation
         return found

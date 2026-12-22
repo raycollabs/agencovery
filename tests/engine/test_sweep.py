@@ -28,7 +28,7 @@ class TestSweepRuns:
         env = make_env()
         env.claim("W1")
         env.clock.advance(31)
-        report = sweep(env.store, now=env.clock())
+        report = sweep(env.store, now=env.clock(), global_maintenance=True)
         assert report.expired_runs == [env.run_id]
         run = env.store.get_run(env.run_id, tenant=TENANT)
         assert (run.state, run.wait_code) == (RunState.PENDING, ErrorCode.LEASE_EXPIRED)
@@ -40,9 +40,9 @@ class TestSweepRuns:
         env = make_env()
         env.claim("W1")
         env.clock.advance(31)
-        sweep(env.store, now=env.clock())
+        sweep(env.store, now=env.clock(), global_maintenance=True)
         count = len(env.store.read_events(env.run_id, tenant=TENANT))
-        again = sweep(env.store, now=env.clock())
+        again = sweep(env.store, now=env.clock(), global_maintenance=True)
         assert again.expired_runs == []
         assert len(env.store.read_events(env.run_id, tenant=TENANT)) == count
 
@@ -51,7 +51,7 @@ class TestSweepRuns:
         env = make_env(recovery=False)
         env.claim("W1")
         env.clock.advance(31)
-        sweep(env.store, now=env.clock())
+        sweep(env.store, now=env.clock(), global_maintenance=True)
         run = env.store.get_run(env.run_id, tenant=TENANT)
         assert (run.state, run.end_code) == (RunState.LOST, ErrorCode.RECOVERY_OFF)
 
@@ -60,7 +60,7 @@ class TestSweepRuns:
         env = make_env(max_resumes=0)
         env.claim("W1")
         env.clock.advance(31)
-        sweep(env.store, now=env.clock())
+        sweep(env.store, now=env.clock(), global_maintenance=True)
         run = env.store.get_run(env.run_id, tenant=TENANT)
         assert (run.state, run.end_code) == (RunState.FAILED, ErrorCode.RESUME_LIMIT)
 
@@ -70,7 +70,7 @@ class TestSweepRuns:
         env.claim("W1")
         env.store.request_cancel(env.run_id, tenant=TENANT, actor="U-ANA")
         env.clock.advance(31)
-        sweep(env.store, now=env.clock())
+        sweep(env.store, now=env.clock(), global_maintenance=True)
         assert env.state() == RunState.CANCELLED.value
 
     def test_live_lease_is_not_swept(self) -> None:
@@ -80,7 +80,7 @@ class TestSweepRuns:
         env.clock.advance(20)
         LeaseKeeper(env.store, tenant=TENANT, run_id=env.run_id, generation=1).heartbeat_once()
         env.clock.advance(11)
-        assert sweep(env.store, now=env.clock()).expired_runs == []
+        assert sweep(env.store, now=env.clock(), global_maintenance=True).expired_runs == []
         assert env.state() == RunState.RUNNING.value
 
 
@@ -103,6 +103,7 @@ class TestSweepBlobs:
         report = sweep(
             env.store,
             now=env.clock(),
+            global_maintenance=True,
             runs=runs_of(env),
             blobs=blobs,
             candidates=[BlobEntry(used, old), BlobEntry(orphan, old)],
@@ -119,6 +120,7 @@ class TestSweepBlobs:
         report = sweep(
             env.store,
             now=env.clock(),
+            global_maintenance=True,
             runs=runs_of(env),
             blobs=blobs,
             candidates=[BlobEntry(orphan, young)],
@@ -134,6 +136,7 @@ class TestSweepBlobs:
             sweep(
                 env.store,
                 now=env.clock(),
+                global_maintenance=True,
                 runs=runs_of(env),
                 blobs=blobs,
                 candidates=[BlobEntry(orphan, old)],
@@ -152,6 +155,7 @@ class TestSweepBlobs:
         report = sweep(
             env.store,
             now=env.clock(),
+            global_maintenance=True,
             runs=[],
             blobs=blobs,
             candidates=[BlobEntry(used, old), BlobEntry(orphan, old)],
@@ -164,7 +168,13 @@ class TestSweepBlobs:
         env, blobs, used, _ = self.make(work)
         old = env.clock() - timedelta(hours=2)
         with pytest.raises(AgencoveryError) as caught:
-            sweep(env.store, now=env.clock(), blobs=blobs, candidates=[BlobEntry(used, old)])
+            sweep(
+                env.store,
+                now=env.clock(),
+                global_maintenance=True,
+                blobs=blobs,
+                candidates=[BlobEntry(used, old)],
+            )
         assert caught.value.code == ErrorCode.BAD_ARGUMENT
         assert blobs.exists(used) and blobs.audit == []
 
@@ -184,7 +194,12 @@ class TestSweepProjection:
                 call=lambda k: EffectResult({"ok": 1}, 0),
             )
             Checkpointer(runner).take({"after": step})
-        assert sweep(env.store, now=env.clock(), runs=runs_of(env)).projection_mismatches == []
+        assert (
+            sweep(
+                env.store, now=env.clock(), global_maintenance=True, runs=runs_of(env)
+            ).projection_mismatches
+            == []
+        )
 
     def test_changed_effect_row_is_reported(self) -> None:
         # Sample: A test changes the charge of lot 1 to 7. The sweep reports the field.
@@ -193,7 +208,7 @@ class TestSweepProjection:
         key = env.intent("lot-1", EffectClass.EXTERNAL_IDEMPOTENT)
         env.receipt(key)
         env.store.change_effect(env.run_id, key, 1, charged_micro_usd=7)  # type: ignore[attr-defined]
-        report = sweep(env.store, now=env.clock(), runs=runs_of(env))
+        report = sweep(env.store, now=env.clock(), global_maintenance=True, runs=runs_of(env))
         assert report.projection_mismatches == [f"{env.run_id}:{key}:1:charged_micro_usd"]
 
     def test_open_intent_in_ended_run_is_reported(self) -> None:
@@ -204,6 +219,6 @@ class TestSweepProjection:
         env.store.end(
             env.run_id, 1, tenant=TENANT, state=RunState.FAILED, code=ErrorCode.WORKER_ERROR
         )
-        report = sweep(env.store, now=env.clock(), runs=runs_of(env))
+        report = sweep(env.store, now=env.clock(), global_maintenance=True, runs=runs_of(env))
         assert report.open_intents_in_ended_runs == [(env.run_id, 1)]
         assert report.projection_mismatches == []

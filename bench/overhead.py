@@ -72,7 +72,9 @@ def measure(kind: str, effects: int, folder: Path) -> list[dict[str, Any]]:
             principal="A-BOOKER",
             recovery_policy=RecoveryPolicy.ON,
         )
-        claim = store.claim(worker="W1", code_revisions=["rev-a1"], lease_seconds=3600)
+        claim = store.claim(
+            tenant=TENANT, worker="W1", code_revisions=["rev-a1"], lease_seconds=3600
+        )
         generation = claim.run.generation
         rows: list[dict[str, Any]] = []
         for index in range(effects):

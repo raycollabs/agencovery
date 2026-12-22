@@ -380,7 +380,10 @@ class TestPostgresKillWait:
                 recovery_policy=RecoveryPolicy.ON,
                 max_resumes=6,
             )
-            assert store.claim(worker="W1", code_revisions=["rev1"], lease_seconds=30) is not None
+            assert (
+                store.claim(tenant="T-ACME", worker="W1", code_revisions=["rev1"], lease_seconds=30)
+                is not None
+            )
             child_proc = subprocess.Popen(  # noqa: S603
                 [sys.executable, "-c", script, dsn, schema, run_id],
                 stdout=subprocess.PIPE,
@@ -393,7 +396,9 @@ class TestPostgresKillWait:
             child_proc.wait(timeout=10)
             shift = 31.0
             assert wait_pg_unlocked(store, schema, timeout=5.0) is True
-            reclaimed = store.claim(worker="W2", code_revisions=["rev1"], lease_seconds=30)
+            reclaimed = store.claim(
+                tenant="T-ACME", worker="W2", code_revisions=["rev1"], lease_seconds=30
+            )
             assert reclaimed is not None and reclaimed.run.generation == 2
         finally:
             if child_proc is not None and child_proc.poll() is None:

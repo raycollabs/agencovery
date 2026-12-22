@@ -64,7 +64,7 @@ def run_kill_and_recover(
     if kind == "sqlite":
         opened.append(store)
     run_id = new_run(store)
-    claim = store.claim(worker="W1", code_revisions=[REV], lease_seconds=30)
+    claim = store.claim(tenant=TENANT, worker="W1", code_revisions=[REV], lease_seconds=30)
     lease = LeaseKeeper(
         store,
         tenant=TENANT,
@@ -154,7 +154,7 @@ class TestKeyedUnknownResolution:
         if store_kind == "sqlite":
             opened.append(store)
         run_id = new_run(store)
-        claim = store.claim(worker="W1", code_revisions=[REV], lease_seconds=30)
+        claim = store.claim(tenant=TENANT, worker="W1", code_revisions=[REV], lease_seconds=30)
         key = "e9" * 32
         store.write_intent(
             run_id,

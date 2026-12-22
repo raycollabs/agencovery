@@ -170,6 +170,7 @@ def run_sweep(
     report = sweep(
         store,
         now=datetime.now(UTC),
+        global_maintenance=True,
         runs=runs or None,
         blobs=blobs,
         candidates=entries,

@@ -11,7 +11,7 @@ from agencovery.model import AgencoveryError, DispatchContext, ErrorCode, digest
 from agencovery.ports.dispatch import CancellationSignal, DispatchGateway
 
 
-class DispatchOutcomeUnknown(AgencoveryError):
+class DispatchOutcomeUnknown(AgencoveryError):  # noqa: N818
     def __init__(self, detail: str = "") -> None:
         super().__init__(ErrorCode.EFFECT_OUTCOME_UNKNOWN, detail)
 
@@ -252,4 +252,5 @@ class LegacyCallbackAdapter:
             raise DispatchOutcomeUnknown(
                 f"cancelled after legacy handler returned for {ctx.operation_id}"
             )
-        return holder["result"]
+        result: Mapping[str, Any] = holder["result"]
+        return result

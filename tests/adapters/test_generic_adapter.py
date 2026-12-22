@@ -486,7 +486,7 @@ def test_direct_effect_runner_stores_input_without_redacting() -> None:
     from agencovery.engine.lease import LeaseKeeper
 
     store, _, run_id = make_store()
-    claim = store.claim(worker="W1", code_revisions=[REV], lease_seconds=30)
+    claim = store.claim(tenant=TENANT, worker="W1", code_revisions=[REV], lease_seconds=30)
     assert claim is not None
     runner = EffectRunner(LeaseKeeper(store, tenant=TENANT, run_id=run_id, generation=1))
     runner.run_effect(
@@ -510,7 +510,7 @@ def test_direct_model_cache_stores_input_without_redacting() -> None:
     from agencovery.engine.lease import LeaseKeeper
 
     store, _, run_id = make_store()
-    claim = store.claim(worker="W1", code_revisions=[REV], lease_seconds=30)
+    claim = store.claim(tenant=TENANT, worker="W1", code_revisions=[REV], lease_seconds=30)
     assert claim is not None
     runner = EffectRunner(LeaseKeeper(store, tenant=TENANT, run_id=run_id, generation=1))
     cache = ModelCache(runner, namespace="ns1")

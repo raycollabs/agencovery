@@ -16,7 +16,8 @@ class ScriptedTarget:
     def _load(self) -> dict[str, Any]:
         if not self.ledger_path.exists():
             return {"attempts": 0, "accepted": 0, "ops": {}}
-        return json.loads(self.ledger_path.read_text(encoding="utf-8"))
+        data: dict[str, Any] = json.loads(self.ledger_path.read_text(encoding="utf-8"))
+        return data
 
     def _save(self, state: dict[str, Any]) -> None:
         tmp = self.ledger_path.with_suffix(".tmp")

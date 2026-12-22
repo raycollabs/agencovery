@@ -33,7 +33,7 @@ def make_run(store: SqliteStore, tenant: str, key: str) -> str:
         requester="U-ANA",
         principal="agent-trade",
     )
-    claim = store.claim(worker="W1", code_revisions=[REV])
+    claim = store.claim(tenant=tenant, worker="W1", code_revisions=[REV])
     assert claim is not None
     gen = claim.run.generation
     effect_key = effect_key_for(run_id, 0, "lot-1")

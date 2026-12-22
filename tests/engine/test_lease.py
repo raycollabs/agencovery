@@ -34,7 +34,7 @@ class TestLease:
         env.claim("W1")
         mine = keeper(env)
         env.clock.advance(31)
-        assert env.store.claim(worker="W2", code_revisions=[REV]) is not None
+        assert env.store.claim(tenant=TENANT, worker="W2", code_revisions=[REV]) is not None
         assert mine.heartbeat_once() is False
         assert mine.lost
         with pytest.raises(AgencoveryError) as caught:
@@ -47,7 +47,7 @@ class TestLease:
         env.claim("W1")
         mine = keeper(env)
         env.clock.advance(31)
-        env.store.claim(worker="W2", code_revisions=[REV])
+        env.store.claim(tenant=TENANT, worker="W2", code_revisions=[REV])
         before = len(env.store.read_events(env.run_id, tenant=TENANT))
         with pytest.raises(AgencoveryError) as caught:
             mine.call(
@@ -131,7 +131,7 @@ class TestLease:
         env.claim("W1")
         mine = keeper(env, interval=0.01)
         env.clock.advance(31)
-        env.store.claim(worker="W2", code_revisions=[REV])
+        env.store.claim(tenant=TENANT, worker="W2", code_revisions=[REV])
         with mine:
             deadline = time.monotonic() + 5
             while not mine.lost and time.monotonic() < deadline:

@@ -105,7 +105,7 @@ class TestTamperHooks:
         env.store.change_effect(env.run_id, key, 1, charged_micro_usd=7)  # type: ignore[attr-defined]
         rows = env.store.read_effects(env.run_id, tenant=TENANT)
         assert rows[0].charged_micro_usd == 7
-        report = sweep(env.store, now=env.clock(), runs=[(TENANT, env.run_id)])
+        report = sweep(env.store, now=env.clock(), tenant=TENANT, runs=[(TENANT, env.run_id)])
         assert report.projection_mismatches == [f"{env.run_id}:{key}:1:charged_micro_usd"]
 
     def test_changed_reservation_is_written_as_text(self, env: Env) -> None:

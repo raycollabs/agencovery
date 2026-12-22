@@ -135,11 +135,15 @@ class MemoryHarness:
         revisions: list[str],
         worker_clock_offset_s: int = 0,
         lease_seconds: int | None = None,
+        tenant: str | None = None,
     ) -> ClaimResult | None:
         # Sample: Claim as W2 with a clock 300 s fast. The store ignores the offset.
         extra = {} if lease_seconds is None else {"lease_seconds": lease_seconds}
+        scoped = tenant if tenant is not None else TENANT
         try:
-            got = self._store.claim(worker=worker, code_revisions=revisions, **extra)
+            got = self._store.claim(
+                tenant=scoped, worker=worker, code_revisions=revisions, **extra
+            )
         except AgencoveryError as error:
             raise ContractError(error.code.value) from error
         if got is None:
@@ -330,7 +334,7 @@ class MemoryHarness:
 
     def sweep(self) -> list[str]:
         # Sample: Expire the lease of a run with recovery off. Sweep. Get its contract ID.
-        return [self._cid(item) for item in self._store.sweep()]
+        return [self._cid(item) for item in self._store.sweep(global_maintenance=True)]
 
     def configure_payloads(
         self, tenant_keys: dict[str, bytes] | None, retention_seconds: int | None

@@ -133,8 +133,11 @@ class TestWaitRecovery:
         env = make_env()
         open_gate(lease_of(env), "G-1", PROPOSAL)
         env.clock.advance(86400)
-        assert env.store.claim(worker="W2", code_revisions=[REV], lease_seconds=30) is None
-        assert sweep(env.store, now=env.clock.now).expired_runs == []
+        assert (
+            env.store.claim(tenant=TENANT, worker="W2", code_revisions=[REV], lease_seconds=30)
+            is None
+        )
+        assert sweep(env.store, now=env.clock.now, tenant=TENANT).expired_runs == []
         assert env.state() == "WAITING"
         assert [e.kind for e in env.store.read_events(env.run_id, tenant=TENANT)].count(
             EventKind.LEASE_EXPIRED.value

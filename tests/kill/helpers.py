@@ -97,7 +97,7 @@ def timer_worker(folder: str, name: str, seconds: int) -> None:
     base = Path(folder)
     clock = FileClock(base / "clock.txt")
     store = SqliteStore(str(base / "agc.db"), clock=clock)
-    claim = store.claim(worker=name, code_revisions=["rev-a1"], lease_seconds=30)
+    claim = store.claim(tenant="T-ACME", worker=name, code_revisions=["rev-a1"], lease_seconds=30)
     assert claim is not None
     lease = LeaseKeeper(
         store,

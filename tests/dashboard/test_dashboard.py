@@ -181,7 +181,7 @@ def review_server(tmp_path: Path) -> tuple[DashboardServer, str]:
         principal="A-BOOKER",
         recovery_policy=RecoveryPolicy.ON,
     )
-    claim = store.claim(worker="W1", code_revisions=["rev-a1"], lease_seconds=60)
+    claim = store.claim(tenant="T-JOBS", worker="W1", code_revisions=["rev-a1"], lease_seconds=60)
     key = effect_key_for(run_id, 0, "email-1")
     store.write_intent(
         run_id,

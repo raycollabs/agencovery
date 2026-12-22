@@ -108,7 +108,7 @@ class TestCheckpoint:
         # Sample: W2 claims after W1 lost the lease. W1 checkpoints. Raise STALE_GENERATION.
         env, _, cp, _ = build(work)
         env.clock.advance(31)
-        env.store.claim(worker="W2", code_revisions=[REV])
+        env.store.claim(tenant=TENANT, worker="W2", code_revisions=[REV])
         with pytest.raises(AgencoveryError) as caught:
             cp.take({"turn": 1})
         assert caught.value.code == ErrorCode.STALE_GENERATION

@@ -119,7 +119,7 @@ class TestEffects:
         env.claim("W1")
         runner = runner_for(env)
         env.clock.advance(31)
-        assert env.store.claim(worker="W2", code_revisions=[REV]) is not None
+        assert env.store.claim(tenant=TENANT, worker="W2", code_revisions=[REV]) is not None
         calls: list[str] = []
         with pytest.raises(AgencoveryError) as caught:
             book(runner, 1, calls, "lot-1")
