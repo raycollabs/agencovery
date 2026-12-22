@@ -23,6 +23,7 @@ class LeaseKeeper:
         retries: int = 2,
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
+        deadline_monotonic: float | None = None,
     ) -> None:
         # Sample: Keep R-TRADE-0042 generation 1 with a 30 s lease. The beat comes every 10 s.
         self.store = store
@@ -34,6 +35,7 @@ class LeaseKeeper:
         self.retries = retries
         self._sleep = sleep
         self._monotonic = monotonic
+        self.deadline_monotonic = deadline_monotonic
         self._last_ok = monotonic()
         self._lost = threading.Event()
         self._stop = threading.Event()
@@ -45,6 +47,26 @@ class LeaseKeeper:
 
     def mark_lost(self) -> None:
         self._lost.set()
+
+    def cancel(self) -> None:
+        # Trigger cooperative cancellation without exposing raw writable Event to handlers.
+        self._lost.set()
+
+    def is_cancelled(self) -> bool:
+        if self._lost.is_set():
+            return True
+        if self.deadline_monotonic is not None and self._monotonic() >= self.deadline_monotonic:
+            self._lost.set()
+            return True
+        return False
+
+    def wait_cancel(self, timeout: float | None = None) -> bool:
+        return self._lost.wait(timeout)
+
+    def remaining_seconds(self) -> float | None:
+        if self.deadline_monotonic is None:
+            return None
+        return max(0.0, self.deadline_monotonic - self._monotonic())
 
     def check(self) -> None:
         # Sample: Heartbeat fails with STALE_GENERATION. The next check raises STALE_GENERATION.
