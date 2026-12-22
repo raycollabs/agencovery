@@ -34,7 +34,8 @@ def _ctx(op_id: str, gen: int, effect_key: str, input_digest: str) -> DispatchCo
 
 class G3R3Tests:
     def test_stable_operation(self) -> None:
-        # Sample: Resume O417 in generation 2 after a new checkpoint. Check the provider key matches generation 1.
+        # Sample: Resume O417 in generation 2 after a new checkpoint. Check the provider key matches
+        # generation 1.
         reg = OperationRegistry()
         in_d = digest_of({"order": "O417", "qty": 1})
         b1 = reg.register_or_verify(
@@ -65,7 +66,8 @@ class G3R3Tests:
         assert exc.value.code is ErrorCode.OPERATION_CONFLICT
 
     def test_stale_dispatch(self) -> None:
-        # Sample: Pause W1 before the gateway. Claim with W2 after expiry. Resume W1. Check zero W1 sends.
+        # Sample: Pause W1 before the gateway. Claim with W2 after expiry. Resume W1. Check zero W1
+        # sends.
         gw = FakeFencingGateway(supports_fencing=True)
         in_d = digest_of({"order": "O417", "qty": 1})
         ev_w1 = threading.Event()
@@ -92,7 +94,8 @@ class G3R3Tests:
 
 class G3R5Tests:
     def test_cancel_signal(self) -> None:
-        # Sample: Block a cooperative callback. Signal lease loss. Check cancellation before the configured deadline.
+        # Sample: Block a cooperative callback. Signal lease loss. Check cancellation before the
+        # configured deadline.
         ev = threading.Event()
         sig = ReadOnlyCancelSignal(ev, deadline_monotonic=time.monotonic() + 2.0)
         observed = threading.Event()
@@ -109,7 +112,8 @@ class G3R5Tests:
         assert sig.is_cancelled()
 
     def test_uninterruptible(self) -> None:
-        # Sample: Let an accepted call ignore cancellation. Expire its deadline. Check UNKNOWN and no second call.
+        # Sample: Let an accepted call ignore cancellation. Expire its deadline. Check UNKNOWN and
+        # no second call.
         calls = {"count": 0}
         release = threading.Event()
 

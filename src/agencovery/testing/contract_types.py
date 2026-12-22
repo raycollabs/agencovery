@@ -47,6 +47,7 @@ METHODS: dict[str, dict[str, Any]] = {
     },
     "get_run": RUN_ARGS,
     "claim": {
+        "tenant": (TENANT, "T"),
         "worker": ("W9", "T"),
         "code_revisions": (["rev-a1"], "L"),
         "lease_seconds": (30, "I"),
@@ -146,7 +147,12 @@ class TypeContract:
                     calls += 1
                     code, detail = h.raw_call(name, {**base, key: bad})
                     shown = f"{name}.{key}={bad!r:.20}->{code}"
-                    if code != "BAD_ARGUMENT":
+                    allowed = (
+                        {"BAD_ARGUMENT", "TENANT_SCOPE_REQUIRED"}
+                        if name == "claim" and key == "tenant"
+                        else {"BAD_ARGUMENT"}
+                    )
+                    if code not in allowed:
                         failures.append(shown)
                     elif isinstance(bad, str | float) and str(bad) in detail and str(bad):
                         failures.append(shown + " detail holds value")

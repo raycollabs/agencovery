@@ -49,13 +49,12 @@ class G6R6Tests:
             is not None
         )
         sink.delete_receipt_for_test("T-ACME", "R-1", 40)
-        res = verify_anchor(
-            sink, tenant_ref="T-ACME", run_id="R-1", seq=40, local_chain_digest=d40
-        )
+        res = verify_anchor(sink, tenant_ref="T-ACME", run_id="R-1", seq=40, local_chain_digest=d40)
         assert res.status is AnchorStatus.ANCHOR_MISSING
 
     def test_anchor_outage(self) -> None:
-        # Sample: Stop the sink for two intervals. Check a stale alert and no claim of current coverage.
+        # Sample: Stop the sink for two intervals. Check a stale alert and no claim of current
+        # coverage.
         sink = FakeAnchorSink()
         sink.set_offline(True)
         coord = AnchorCoordinator(sink, cadence_events=40, max_unanchored_interval=40)

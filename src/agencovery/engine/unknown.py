@@ -157,14 +157,14 @@ def resolve_open_intents(
         if cls == EffectClass.MODEL_CALL:
             if held or effect.reserve_micro_usd > _headroom(lease):
                 return _review(lease, effect, ErrorCode.MODEL_CALL_UNKNOWN)
-            _settle(lease, effect, Decision.HELD_UNKNOWN, actor=actor, payload_policy=payload_policy)
+            _settle(
+                lease, effect, Decision.HELD_UNKNOWN, actor=actor, payload_policy=payload_policy
+            )
         elif (
             cls in (EffectClass.EXTERNAL_UNSAFE, EffectClass.A2A_CALL)
             and effect.key not in view.continued
         ):
-            found = (
-                None if held else _unsafe(lease, effect, reconciler, policy, payload_policy)
-            )
+            found = None if held else _unsafe(lease, effect, reconciler, policy, payload_policy)
             if found is None:
                 return _review(lease, effect, ErrorCode.EFFECT_OUTCOME_UNKNOWN)
             _settle(
@@ -178,7 +178,9 @@ def resolve_open_intents(
         elif held:
             return _review(lease, effect, ErrorCode.EFFECT_OUTCOME_UNKNOWN)
         else:
-            _settle(lease, effect, Decision.NOT_HAPPENED, actor=actor, payload_policy=payload_policy)
+            _settle(
+                lease, effect, Decision.NOT_HAPPENED, actor=actor, payload_policy=payload_policy
+            )
         done.append(effect.key)
     return UnknownOutcome(resolved=tuple(done))
 

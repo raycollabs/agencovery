@@ -113,7 +113,11 @@ class EffectRunner:
         # Reload authoritative receipts before propagating a write error or probing.
         self._refresh()
         found = self.memo.get(key)
-        if found is not None and found.attempt == attempt and found.request_digest == request_digest:
+        if (
+            found is not None
+            and found.attempt == attempt
+            and found.request_digest == request_digest
+        ):
             return self._load(found)
         records = [
             r
@@ -203,7 +207,9 @@ class EffectRunner:
         if entry is not None:
             self._diverge(key)
             key = self.key_for(name)
-        return self._live(key, safety_class, stored_request, request_digest, call, reserve_micro_usd)
+        return self._live(
+            key, safety_class, stored_request, request_digest, call, reserve_micro_usd
+        )
 
     def _live(
         self,
@@ -279,7 +285,8 @@ class EffectRunner:
                 # Late redaction failure after a call: store zero raw data and keep intent open.
                 raise
             if error.code == ErrorCode.STORE_UNAVAILABLE and safety_class in OPEN_ON_RAISE:
-                # Result storage failed after target acceptance: keep intent open for reconciliation.
+                # Result storage failed after target acceptance: keep intent open for
+                # reconciliation.
                 raise
             billed = safety_class == EffectClass.MODEL_CALL and done.charge_micro_usd > 0
             if (

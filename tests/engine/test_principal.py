@@ -31,7 +31,9 @@ def seed(path: Path) -> SqliteStore:
                 requester="U-ANA",
                 principal=agent,
             )
-    claim = store.claim(tenant=TENANT, worker="W1", code_revisions=["rev-a-booker"], lease_seconds=1)
+    claim = store.claim(
+        tenant=TENANT, worker="W1", code_revisions=["rev-a-booker"], lease_seconds=1
+    )
     assert claim is not None
     return store
 

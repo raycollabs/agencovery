@@ -53,7 +53,8 @@ class FakeBlobs:
 class G1R1Tests:
     @pytest.mark.parametrize("backend", ["memory", "sqlite"])
     def test_tenant_claim(self, backend: str, tmp_path: Path) -> None:
-        # Sample: Queue B1 first and A1 second at revision V1. Claim for A. Check A1 and unchanged B1.
+        # Sample: Queue B1 first and A1 second at revision V1. Claim for A. Check A1 and unchanged
+        # B1.
         clock = FileClock(tmp_path / "clock")
         store = _make_store(backend, tmp_path, clock)
         try:
@@ -76,7 +77,8 @@ class G1R1Tests:
 
     @pytest.mark.parametrize("backend", ["memory", "sqlite"])
     def test_foreign_only(self, backend: str, tmp_path: Path) -> None:
-        # Sample: Queue B1 only. Recover for A. Check no result and unchanged B1 generation and audit count.
+        # Sample: Queue B1 only. Recover for A. Check no result and unchanged B1 generation and
+        # audit count.
         clock = FileClock(tmp_path / "clock")
         store = _make_store(backend, tmp_path, clock)
         try:
@@ -148,7 +150,7 @@ class G1R1Tests:
                 store,
                 now=clock(),
                 tenant="T-ACME",
-                runs=[( "T-ACME", a1)],
+                runs=[("T-ACME", a1)],
                 blobs=blobs,
                 candidates=[BlobEntry(digest_of({"blob": "shared"}), old)],
                 complete=True,

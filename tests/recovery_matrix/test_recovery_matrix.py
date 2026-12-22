@@ -6,7 +6,11 @@ from typing import Any
 
 import pytest
 
-from agencovery.engine.dispatch import ControlledDispatcher, FakeFencingGateway, ReadOnlyCancelSignal
+from agencovery.engine.dispatch import (
+    ControlledDispatcher,
+    FakeFencingGateway,
+    ReadOnlyCancelSignal,
+)
 from agencovery.engine.effects import EffectResult, EffectRunner
 from agencovery.engine.fold import FoldView, fold
 from agencovery.engine.lease import LeaseKeeper
@@ -49,7 +53,8 @@ def _open_claim(store: SqliteStore, tenant: str, worker: str, lease: int = 30) -
 
 class G5R7Tests:
     def test_fault_matrix(self, tmp_path: Path) -> None:
-        # Sample: Stop R1 at each listed boundary. Recover twice. Check each expected state and target count.
+        # Sample: Stop R1 at each listed boundary. Recover twice. Check each expected state and
+        # target count.
         clock = FileClock(tmp_path / "clock")
         db = str(tmp_path / "matrix.db")
 
@@ -199,7 +204,8 @@ class G5R7Tests:
             s7.close()
 
     def test_overlap_unknown(self, tmp_path: Path) -> None:
-        # Sample: Pause an accepted call before its receipt. Transfer ownership. Check one target acceptance and a wait or proven result.
+        # Sample: Pause an accepted call before its receipt. Transfer ownership. Check one target
+        # acceptance and a wait or proven result.
         clock = FileClock(tmp_path / "clock")
         db = str(tmp_path / "overlap.db")
         t = ScriptedTarget(tmp_path / "overlap_target.json")
@@ -237,7 +243,8 @@ class G5R7Tests:
 
 class G5R8Tests:
     def test_single_claim(self, tmp_path: Path) -> None:
-        # Sample: Release two independent workers together for A1. Check one winner and one claim event.
+        # Sample: Release two independent workers together for A1. Check one winner and one claim
+        # event.
         clock = FileClock(tmp_path / "clock")
         db = str(tmp_path / "race_single.db")
         seed = SqliteStore(db, clock)
@@ -275,15 +282,14 @@ class G5R8Tests:
         assert len(winners) == 1
         check = SqliteStore(db, clock)
         try:
-            claims = [
-                e for e in check.read_events(run_id, tenant="T-ACME") if e.kind == "CLAIMED"
-            ]
+            claims = [e for e in check.read_events(run_id, tenant="T-ACME") if e.kind == "CLAIMED"]
             assert len(claims) == 1
         finally:
             check.close()
 
     def test_mixed_tenants(self, tmp_path: Path) -> None:
-        # Sample: Queue A1 and B1. Run workers A and B concurrently. Check each receives only its own run.
+        # Sample: Queue A1 and B1. Run workers A and B concurrently. Check each receives only its
+        # own run.
         clock = FileClock(tmp_path / "clock")
         db = str(tmp_path / "race_mixed.db")
         seed = SqliteStore(db, clock)
@@ -322,7 +328,8 @@ class G5R8Tests:
         assert got_by_tenant["T-BETA"].run.run_id == b1
 
     def test_expired_takeover(self, tmp_path: Path) -> None:
-        # Sample: Expire generation 1. Race two successors. Check one generation 2 and refusal of generation 1 writes.
+        # Sample: Expire generation 1. Race two successors. Check one generation 2 and refusal of
+        # generation 1 writes.
         clock = FileClock(tmp_path / "clock")
         db = str(tmp_path / "race_expire.db")
         seed = SqliteStore(db, clock)
@@ -366,9 +373,7 @@ class G5R8Tests:
         check = SqliteStore(db, clock)
         try:
             with pytest.raises(AgencoveryError) as exc:
-                check.append_note(
-                    run_id, 1, tenant="T-ACME", app_kind="stale", body={"from": "W1"}
-                )
+                check.append_note(run_id, 1, tenant="T-ACME", app_kind="stale", body={"from": "W1"})
             assert exc.value.code is ErrorCode.STALE_GENERATION
         finally:
             check.close()

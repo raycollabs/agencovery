@@ -124,7 +124,9 @@ class FakeAnchorSink:
 
     def list_receipts(self, tenant_ref: str, run_id: str) -> list[AnchorReceipt]:
         with self._lock:
-            rows = [r for (t, rid, _), r in self._receipts.items() if t == tenant_ref and rid == run_id]
+            rows = [
+                r for (t, rid, _), r in self._receipts.items() if t == tenant_ref and rid == run_id
+            ]
             return sorted(rows, key=lambda r: r.seq)
 
 

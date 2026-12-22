@@ -17,7 +17,8 @@ class DispatchOutcomeUnknown(AgencoveryError):  # noqa: N818
 
 
 class ReadOnlyCancelSignal:
-    # Sample: Pass to cooperative handlers. Reads cancellation event and deadline; cannot mutate or clear.
+    # Sample: Pass to cooperative handlers. Reads cancellation event and deadline; cannot mutate or
+    # clear.
     def __init__(
         self,
         event: threading.Event,
@@ -174,7 +175,11 @@ class FakeFencingGateway:
                 return dict(self.results_by_key[ctx.provider_idempotency_key])
             cancel.check()
             self.accepted += 1
-            res = {"status": "accepted", "operationId": ctx.operation_id, "key": ctx.provider_idempotency_key}
+            res = {
+                "status": "accepted",
+                "operationId": ctx.operation_id,
+                "key": ctx.provider_idempotency_key,
+            }
             self.results_by_key[ctx.provider_idempotency_key] = res
             return dict(res)
 
@@ -213,7 +218,8 @@ class ControlledDispatcher:
 
 
 class LegacyCallbackAdapter:
-    # Wraps a non-cooperative callback with bounded wait; timeout preserves UNKNOWN rather than claiming cancellation.
+    # Wraps a non-cooperative callback with bounded wait; timeout preserves UNKNOWN rather than
+    # claiming cancellation.
     def __init__(self, fn: Callable[[str, Mapping[str, Any]], Mapping[str, Any]]) -> None:
         self._fn = fn
 

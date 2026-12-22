@@ -551,6 +551,7 @@ class MemoryStore(CacheMixin):
     ) -> Claim | None:
         # Sample: Claim R-TRADE-0042 for T-ACME as W1. Never return or mutate a T-BETA run.
         scoped_tenant = require_tenant(tenant)
+        _name(scoped_tenant, "tenant")
         _lease(lease_seconds)
         _name(worker, "worker")
         if not isinstance(code_revisions, list | tuple) or not code_revisions:

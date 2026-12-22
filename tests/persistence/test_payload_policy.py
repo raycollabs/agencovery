@@ -7,7 +7,8 @@ from agencovery.redact.rules import REDACTED, RuleRedactor, SecretRef
 
 class G2R2Tests:
     def test_direct_and_adapter(self) -> None:
-        # Sample: Send fake token CANARY17 in a nested request and result through both routes. Check zero matches in storage, errors and logs.
+        # Sample: Send fake token CANARY17 in a nested request and result through both routes. Check
+        # zero matches in storage, errors and logs.
         redactor = RuleRedactor(known=frozenset({"CANARY17"}))
         policy = PayloadPolicy(
             redactor=redactor,
@@ -30,7 +31,8 @@ class G2R2Tests:
         assert "CANARY17" not in policy.redact_error_text("upstream failed: CANARY17")
 
     def test_reconcile_redaction(self) -> None:
-        # Sample: Return CANARY17 from a probe and a manual resolution. Check only safe fields in both receipts.
+        # Sample: Return CANARY17 from a probe and a manual resolution. Check only safe fields in
+        # both receipts.
         policy = PayloadPolicy(redactor=RuleRedactor(known=frozenset({"CANARY17"})))
         probe = policy.minimize_result({"status": "FOUND", "raw": "CANARY17", "order_id": "O417"})
         manual = policy.minimize_result({"decision": "HAPPENED", "note": "Bearer CANARY17"})
@@ -40,7 +42,8 @@ class G2R2Tests:
         assert REDACTED in str(manual.redacted_body["note"])
 
     def test_reject_unsafe_input(self) -> None:
-        # Sample: Give an unclassifiable sensitive request to the runner. Check zero payload writes and zero calls.
+        # Sample: Give an unclassifiable sensitive request to the runner. Check zero payload writes
+        # and zero calls.
         policy = PayloadPolicy(
             approved_replay_fields={"order": frozenset({"token", "order_id"})},
             required_replay_fields={"order": frozenset({"token"})},
@@ -52,11 +55,14 @@ class G2R2Tests:
 
         # Required replay field that gets redacted cannot be silently retained as placeholder.
         with pytest.raises(AgencoveryError) as exc2:
-            policy.minimize_request({"order_id": "O417", "token": "secret-val"}, operation_kind="order")
+            policy.minimize_request(
+                {"order_id": "O417", "token": "secret-val"}, operation_kind="order"
+            )
         assert exc2.value.code is ErrorCode.UNSAFE_PAYLOAD
 
     def test_replay_identity(self) -> None:
-        # Sample: Use one operation ID for quantity 1 and then 2. Check a conflict even if the display fields are masked.
+        # Sample: Use one operation ID for quantity 1 and then 2. Check a conflict even if the
+        # display fields are masked.
         policy = PayloadPolicy(
             redactor=RuleRedactor(known=frozenset({"secret-a", "secret-b"})),
             approved_replay_fields={"order": frozenset({"order_id"})},

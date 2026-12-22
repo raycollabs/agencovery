@@ -139,11 +139,19 @@ class MemoryHarness:
     ) -> ClaimResult | None:
         # Sample: Claim as W2 with a clock 300 s fast. The store ignores the offset.
         extra = {} if lease_seconds is None else {"lease_seconds": lease_seconds}
-        scoped = tenant if tenant is not None else TENANT
+        candidates = (
+            [tenant]
+            if tenant is not None
+            else (list(dict.fromkeys(self._tenants.values())) or ["T-ACME"])
+        )
+        got = None
         try:
-            got = self._store.claim(
-                tenant=scoped, worker=worker, code_revisions=revisions, **extra
-            )
+            for scoped in candidates:
+                got = self._store.claim(
+                    tenant=scoped, worker=worker, code_revisions=revisions, **extra
+                )
+                if got is not None:
+                    break
         except AgencoveryError as error:
             raise ContractError(error.code.value) from error
         if got is None:

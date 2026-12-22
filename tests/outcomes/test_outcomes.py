@@ -48,7 +48,8 @@ def _setup(tmp_path: Path) -> tuple[MemoryStore, str, LeaseKeeper]:
 
 class G4R4Tests:
     def test_result_write_fault(self, tmp_path: Path) -> None:
-        # Sample: Accept O417 once. Fail result storage. Check an open intent and no retry before reconciliation.
+        # Sample: Accept O417 once. Fail result storage. Check an open intent and no retry before
+        # reconciliation.
         store, run_id, lease = _setup(tmp_path)
         accepted = {"n": 0}
         real_put = store.put_payload
@@ -91,7 +92,8 @@ class G4R4Tests:
         assert accepted["n"] == 1
 
     def test_receipt_commit_unknown(self, tmp_path: Path) -> None:
-        # Sample: Commit a receipt and lose its acknowledgement. Reopen the store. Check the original result and one provider call.
+        # Sample: Commit a receipt and lose its acknowledgement. Reopen the store. Check the
+        # original result and one provider call.
         store, run_id, lease = _setup(tmp_path)
         accepted = {"n": 0}
         real_write_receipt = store.write_receipt
@@ -126,7 +128,8 @@ class G4R4Tests:
         assert view.outcome is RecoveryOutcome.SUCCEEDED
 
     def test_probe_inconclusive(self, tmp_path: Path) -> None:
-        # Sample: Return an inconclusive probe for O417. Check NEEDS_REVIEW and one original submission.
+        # Sample: Return an inconclusive probe for O417. Check NEEDS_REVIEW and one original
+        # submission.
         store, run_id, lease = _setup(tmp_path)
         runner = EffectRunner(lease)
         with pytest.raises(TimeoutError):
@@ -153,7 +156,8 @@ class G4R4Tests:
         assert store.get_run(run_id, tenant="T-ACME").state is RunState.NEEDS_REVIEW
 
     def test_late_redaction_failure(self, tmp_path: Path) -> None:
-        # Sample: Reject the response during sanitization after acceptance. Check no raw result and no automatic unsafe repeat.
+        # Sample: Reject the response during sanitization after acceptance. Check no raw result and
+        # no automatic unsafe repeat.
         store, run_id, lease = _setup(tmp_path)
         accepted = {"n": 0}
         policy = PayloadPolicy(redactor=RuleRedactor(known=frozenset({"CANARY17"})))

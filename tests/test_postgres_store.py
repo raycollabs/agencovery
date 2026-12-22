@@ -149,7 +149,7 @@ class TestPostgresStore:
     def test_body_text_is_canonical_and_chain_verifies(self, db: Db) -> None:
         # Sample: Note with "Zuerich" and an emoji. Read the stored text. It equals canonical JSON.
         run_id = make_run(db.store)
-        claim = db.store.claim(worker="W1", code_revisions=[CODE])
+        claim = db.store.claim(tenant=TENANT, worker="W1", code_revisions=[CODE])
         assert claim is not None
         body = {"city": "Z\u00fcrich \U0001f600", "lots": [1, 2], "b": None}
         db.store.append_note(run_id, 1, tenant=TENANT, app_kind="stage", body=body)
@@ -163,7 +163,10 @@ class TestPostgresStore:
     def test_lease_uses_database_clock(self, db: Db) -> None:
         # Sample: Claim for 30 s. The lease ends 25 to 30 s after the database now().
         make_run(db.store)
-        assert db.store.claim(worker="W1", code_revisions=[CODE], lease_seconds=30) is not None
+        assert (
+            db.store.claim(tenant=TENANT, worker="W1", code_revisions=[CODE], lease_seconds=30)
+            is not None
+        )
         row = db.admin.execute(
             "SELECT extract(epoch FROM lease_until - clock_timestamp()) FROM agc_runs"
         ).fetchone()
@@ -178,7 +181,7 @@ class TestPostgresStore:
         got: list[str] = []
 
         def work(store: PostgresStore, name: str) -> None:
-            claim = store.claim(worker=name, code_revisions=[CODE])
+            claim = store.claim(tenant=TENANT, worker=name, code_revisions=[CODE])
             if claim is not None:
                 got.append(claim.run.run_id)
 

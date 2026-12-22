@@ -83,7 +83,8 @@ def _diff_paths(raw: Any, clean: Any, prefix: str, out: list[str]) -> None:
 
 @dataclass(frozen=True)
 class PayloadPolicy:
-    # Sample: Minimize request/result payloads before persistence; separate business identity from redacted display.
+    # Sample: Minimize request/result payloads before persistence; separate business identity from
+    # redacted display.
     redactor: RuleRedactor = field(default_factory=RuleRedactor)
     approved_replay_fields: Mapping[str, frozenset[str]] = field(default_factory=dict)
     required_replay_fields: Mapping[str, frozenset[str]] = field(default_factory=dict)
@@ -145,7 +146,8 @@ class PayloadPolicy:
         )
 
     def minimize_result(self, raw_result: Any) -> SafePayload:
-        # Used for results, probe evidence, and manual review records. Raises REDACTION_FAILED on failure.
+        # Used for results, probe evidence, and manual review records. Raises REDACTION_FAILED on
+        # failure.
         try:
             if isinstance(raw_result, Mapping):
                 as_obj: Any = dict(raw_result)
