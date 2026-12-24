@@ -79,14 +79,12 @@ class G9ReconcileTests:
                 )
             assert provider.accepted == 1
 
-            # Duplicate delivery inside idempotency window returns cached receipt.
             ctx2 = _make_ctx(run_id, op_key, 1, body)
             replay = provider.submit(ctx2, body)
             assert replay.operation_id == op_key
             assert provider.accepted == 1
             assert provider.duplicate_replays == 1
 
-            # Reconciliation settles open intent as HAPPENED without another write.
             reconciler = ProviderReconciler(provider)
             events = store.read_events(run_id, tenant="T-ACME")
             view = fold(run_id, events, FoldView(run_id))

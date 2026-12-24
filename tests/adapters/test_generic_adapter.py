@@ -480,8 +480,8 @@ def test_adapter_definite_failure_allows_a_retry() -> None:
     assert len(broker.rows) == 1
 
 
-def test_direct_effect_runner_stores_input_without_redacting() -> None:
-    # Sample: Call EffectRunner directly with a raw key. The stored payload keeps the raw key.
+def test_direct_effect_runner_redacts_both_bodies() -> None:
+    # Sample: Send a key. Receive a token. Check zero raw values in both payloads.
     from agencovery.engine.effects import EffectResult, EffectRunner
     from agencovery.engine.lease import LeaseKeeper
 
@@ -499,12 +499,12 @@ def test_direct_effect_runner_stores_input_without_redacting() -> None:
         e.payload_digest for e in store.read_events(run_id, tenant=TENANT) if e.payload_digest
     ]
     blobs = [store.get_payload(d, tenant=TENANT) for d in digests]
-    assert any(RAW_KEY.encode() in blob for blob in blobs)
-    assert any(RAW_TOKEN.encode() in blob for blob in blobs)
+    assert len(blobs) == 2
+    assert all(RAW_KEY.encode() not in blob and RAW_TOKEN.encode() not in blob for blob in blobs)
 
 
-def test_direct_model_cache_stores_input_without_redacting() -> None:
-    # Sample: Call ModelCache directly with a raw key. The cache entry keeps the raw key.
+def test_direct_model_cache_redacts_both_bodies() -> None:
+    # Sample: Cache two keys. Check separate entries and zero raw tokens.
     from agencovery.engine.cache import ModelCache
     from agencovery.engine.effects import EffectResult, EffectRunner
     from agencovery.engine.lease import LeaseKeeper
@@ -519,4 +519,10 @@ def test_direct_model_cache_stores_input_without_redacting() -> None:
         request={"api_key": RAW_KEY},
         call=lambda _key: EffectResult({"token": RAW_TOKEN}),
     )
-    assert RAW_KEY.encode() in store.get_payload(cached.key_digest, tenant=TENANT)
+    assert RAW_KEY.encode() not in store.get_payload(cached.key_digest, tenant=TENANT)
+    entry = store.cache_get(tenant=TENANT, namespace="ns1", key_digest=cached.key_digest)
+    assert entry and RAW_TOKEN.encode() not in entry.response_bytes
+    other = cache.call(
+        step="s2", request={"api_key": RAW_KEY + "2"}, call=lambda _: EffectResult({})
+    )
+    assert not other.hit and cached.key_digest != other.key_digest

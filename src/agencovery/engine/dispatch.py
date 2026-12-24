@@ -17,8 +17,6 @@ class DispatchOutcomeUnknown(AgencoveryError):  # noqa: N818
 
 
 class ReadOnlyCancelSignal:
-    # Sample: Pass to cooperative handlers. Reads cancellation event and deadline; cannot mutate or
-    # clear.
     def __init__(
         self,
         event: threading.Event,
@@ -37,7 +35,10 @@ class ReadOnlyCancelSignal:
         *,
         deadline_monotonic: float | None = None,
     ) -> ReadOnlyCancelSignal:
-        dl = deadline_monotonic if deadline_monotonic is not None else lease.deadline_monotonic
+        dl = min(
+            (v for v in (deadline_monotonic, lease.deadline_monotonic) if v is not None),
+            default=None,
+        )
         return cls(lease._lost, deadline_monotonic=dl, monotonic=lease._monotonic)
 
     @property
@@ -76,7 +77,6 @@ def derive_operation_id(
     operation: str,
     input_identity_digest: str,
 ) -> str:
-    # Stable across worker, checkpoint, generation, and candidate changes.
     return "op_" + digest_of([tenant, resource, operation, input_identity_digest])[:24]
 
 
@@ -91,7 +91,6 @@ class OperationBinding:
 
 
 class OperationRegistry:
-    # Trusted host registry binding operation_id -> immutable input identity.
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._bindings: dict[str, OperationBinding] = {}
@@ -139,7 +138,6 @@ class OperationRegistry:
 
 @dataclass
 class FakeFencingGateway:
-    # Fake target gateway tracking attempts vs accepted operations and optional generation fencing.
     supports_fencing: bool = True
     _lock: threading.Lock = field(default_factory=threading.Lock)
     attempts: int = 0
@@ -200,7 +198,6 @@ class ControlledDispatcher:
         request: Mapping[str, Any],
         cancel: CancellationSignal,
     ) -> Mapping[str, Any]:
-        # Latest enforceable preflight check before send.
         cancel.check()
         if self._authority_check is not None and not self._authority_check(ctx):
             raise AgencoveryError(
@@ -209,7 +206,6 @@ class ControlledDispatcher:
             )
         cancel.check()
         result = self._gateway.send(ctx, request, cancel)
-        # Do not let a stale owner advance state after return.
         if cancel.is_cancelled():
             raise DispatchOutcomeUnknown(
                 f"cancelled or expired after dispatch for {ctx.operation_id}"
@@ -218,8 +214,8 @@ class ControlledDispatcher:
 
 
 class LegacyCallbackAdapter:
-    # Wraps a non-cooperative callback with bounded wait; timeout preserves UNKNOWN rather than
-    # claiming cancellation.
+    supports_fencing = False
+
     def __init__(self, fn: Callable[[str, Mapping[str, Any]], Mapping[str, Any]]) -> None:
         self._fn = fn
 

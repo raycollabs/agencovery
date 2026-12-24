@@ -34,8 +34,6 @@ def _ctx(op_id: str, gen: int, effect_key: str, input_digest: str) -> DispatchCo
 
 class G3R3Tests:
     def test_stable_operation(self) -> None:
-        # Sample: Resume O417 in generation 2 after a new checkpoint. Check the provider key matches
-        # generation 1.
         reg = OperationRegistry()
         in_d = digest_of({"order": "O417", "qty": 1})
         b1 = reg.register_or_verify(
@@ -44,7 +42,6 @@ class G3R3Tests:
             operation="submit_order",
             input_identity_digest=in_d,
         )
-        # Same business op under generation 2 / new effect key keeps identical provider key.
         b2 = reg.register_or_verify(
             tenant="T-ACME",
             resource="orders/O417",
@@ -54,7 +51,6 @@ class G3R3Tests:
         )
         assert b1.provider_idempotency_key == b2.provider_idempotency_key
 
-        # Changed input under existing operation_id must fail closed.
         with pytest.raises(AgencoveryError) as exc:
             reg.register_or_verify(
                 tenant="T-ACME",
@@ -66,8 +62,6 @@ class G3R3Tests:
         assert exc.value.code is ErrorCode.OPERATION_CONFLICT
 
     def test_stale_dispatch(self) -> None:
-        # Sample: Pause W1 before the gateway. Claim with W2 after expiry. Resume W1. Check zero W1
-        # sends.
         gw = FakeFencingGateway(supports_fencing=True)
         in_d = digest_of({"order": "O417", "qty": 1})
         ev_w1 = threading.Event()
@@ -76,7 +70,6 @@ class G3R3Tests:
             gw, authority_check=lambda c: c.generation == authority["gen"]
         )
         ctx_w1 = _ctx("op_O417", 1, digest_of({"step": 1}), in_d)
-        # W2 claims generation 2 before W1 reaches send.
         authority["gen"] = 2
         gw.advance_generation("R-TRADE-O417", 2)
         with pytest.raises(AgencoveryError) as exc:
@@ -85,7 +78,6 @@ class G3R3Tests:
         assert gw.attempts == 0
         assert gw.accepted == 0
 
-        # Also check direct gateway fence rejects stale generation even if preflight raced.
         with pytest.raises(AgencoveryError) as exc2:
             gw.send(ctx_w1, {"qty": 1}, ReadOnlyCancelSignal(ev_w1))
         assert exc2.value.code is ErrorCode.STALE_GENERATION
@@ -94,8 +86,6 @@ class G3R3Tests:
 
 class G3R5Tests:
     def test_cancel_signal(self) -> None:
-        # Sample: Block a cooperative callback. Signal lease loss. Check cancellation before the
-        # configured deadline.
         ev = threading.Event()
         sig = ReadOnlyCancelSignal(ev, deadline_monotonic=time.monotonic() + 2.0)
         observed = threading.Event()
@@ -112,8 +102,6 @@ class G3R5Tests:
         assert sig.is_cancelled()
 
     def test_uninterruptible(self) -> None:
-        # Sample: Let an accepted call ignore cancellation. Expire its deadline. Check UNKNOWN and
-        # no second call.
         calls = {"count": 0}
         release = threading.Event()
 

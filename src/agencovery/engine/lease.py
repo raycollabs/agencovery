@@ -49,7 +49,6 @@ class LeaseKeeper:
         self._lost.set()
 
     def cancel(self) -> None:
-        # Trigger cooperative cancellation without exposing raw writable Event to handlers.
         self._lost.set()
 
     def is_cancelled(self) -> bool:
@@ -61,7 +60,10 @@ class LeaseKeeper:
         return False
 
     def wait_cancel(self, timeout: float | None = None) -> bool:
-        return self._lost.wait(timeout)
+        remaining = self.remaining_seconds()
+        if remaining is not None:
+            timeout = remaining if timeout is None else min(timeout, remaining)
+        return self._lost.wait(timeout) or self.is_cancelled()
 
     def remaining_seconds(self) -> float | None:
         if self.deadline_monotonic is None:
@@ -75,7 +77,7 @@ class LeaseKeeper:
 
     def heartbeat_once(self) -> bool:
         # Sample: Beat at 10:00:10. Lease moves to 10:00:40. Get True. After a takeover get False.
-        if self._lost.is_set():
+        if self.is_cancelled():
             return False
         try:
             self.store.heartbeat(

@@ -3,6 +3,7 @@ from typing import Any
 import pytest
 from engine_support import REV, TENANT, Env, Flaky, make_env
 
+from agencovery.engine.dispatch import FakeFencingGateway
 from agencovery.engine.effects import EffectResult, EffectRunner
 from agencovery.engine.fold import fold
 from agencovery.engine.lease import LeaseKeeper
@@ -57,6 +58,191 @@ def book(runner: EffectRunner, lot: int, calls: list[str], step: str | None = No
 
 
 class TestEffects:
+    def test_direct(self) -> None:
+        # Sample: Send a password and receive a token. Check both stored bodies.
+        env = make_env()
+        env.claim("W1")
+        runner = runner_for(env)
+        runner.run_effect(
+            step="book",
+            safety_class=EffectClass.EXTERNAL_UNSAFE,
+            request={"data": [{"password": "sample-in"}]},
+            call=lambda _: EffectResult({"data": [{"token": "sample-out"}]}),
+        )
+        events = env.store.read_events(env.run_id, tenant=TENANT)
+        bodies = [
+            env.store.get_payload(e.payload_digest, tenant=TENANT)
+            for e in events
+            if e.payload_digest
+        ]
+        assert len(bodies) >= 2
+        assert all(b"sample-" not in b for b in bodies)
+
+    def test_fresh_runner_after_acceptance(self) -> None:
+        # Sample: Send E9. Make a new runner with no memo. Check one send.
+        env = make_env()
+        env.claim("W1")
+        sends: list[str] = []
+
+        def send(key: str) -> EffectResult:
+            sends.append(key)
+            return EffectResult({"id": "E9"})
+
+        for hit in (False, True):
+            recorded = runner_for(env).run_effect(
+                step="E9", safety_class=EffectClass.EXTERNAL_UNSAFE, request={}, call=send
+            )
+            assert recorded.memo_hit == hit
+        assert len(sends) == 1
+
+    def test_anchor_run(self) -> None:
+        # Sample: Claim R31. Save the last event. Restart. Check the same receipt.
+        from datetime import UTC, datetime
+
+        from agencovery.engine.anchor import AnchorCoordinator, FakeAnchorSink
+
+        env = make_env()
+        env.claim("W1")
+        sink = FakeAnchorSink()
+
+        def capture() -> Any:
+            return AnchorCoordinator(sink).checkpoint_run(
+                env.store, tenant=TENANT, run_id=env.run_id, now=datetime.now(UTC), terminal=True
+            )
+
+        first = capture()
+        assert first and first == capture()
+        assert first.chain_digest == env.store.read_events(env.run_id, tenant=TENANT)[-1].digest
+
+    def test_stale(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # Sample: Claim generation 2 after intent 1. Check zero sends from generation 1.
+        env = make_env()
+        env.claim("W1")
+        runner = runner_for(env)
+        gateway = FakeFencingGateway()
+        write = env.store.write_intent
+
+        def takeover(*args: Any, **kwargs: Any) -> Any:
+            event = write(*args, **kwargs)
+            env.clock.advance(31)
+            env.claim("W2")
+            return event
+
+        monkeypatch.setattr(env.store, "write_intent", takeover)
+        with pytest.raises(AgencoveryError) as exc:
+            runner.run_external(
+                operation_id="R31", resource="lot", operation="reserve", request={}, gateway=gateway
+            )
+        assert exc.value.code == ErrorCode.STALE_GENERATION
+        assert gateway.attempts == 0
+
+    def test_uncertain(self) -> None:
+        # Sample: Lose the R31 response. Reconcile after takeover. Check one POST.
+        from agencovery.engine.http_provider import (
+            HttpProviderClient,
+            HttpProviderReconciler,
+            LocalHttpProviderServer,
+        )
+        from agencovery.engine.unknown import resolve_open_intents
+        from agencovery.model import digest_of
+
+        env = make_env()
+        env.claim("W1")
+        server = LocalHttpProviderServer()
+        try:
+            client = HttpProviderClient(server.base_url)
+            server.fail_next_receipt(digest_of(["external/v1", TENANT, env.run_id, "R31"]))
+
+            def submit(runner: EffectRunner) -> Any:
+                return runner.run_external(
+                    operation_id="R31",
+                    resource="lot",
+                    operation="reserve",
+                    request={"qty": 1},
+                    gateway=client,
+                )
+
+            with pytest.raises(TimeoutError):
+                submit(runner_for(env))
+            next_runner = resumed_runner(env)
+            out = resolve_open_intents(
+                next_runner.lease, next_runner.view, None, HttpProviderReconciler(client)
+            )
+            assert len(out.resolved) == 1
+            assert submit(next_runner).memo_hit
+            assert server.attempts == server.accepted == 1
+        finally:
+            server.close()
+
+    def test_external_deadline(self) -> None:
+        # Sample: Give R31 an expired deadline. Check zero sends and zero intents.
+        env = make_env()
+        env.claim("W1")
+        runner = runner_for(env)
+        gateway = FakeFencingGateway()
+        with pytest.raises(AgencoveryError) as exc:
+            runner.run_external(
+                operation_id="R31",
+                resource="lot",
+                operation="reserve",
+                request={},
+                gateway=gateway,
+                deadline_monotonic=0.0,
+            )
+        assert exc.value.code == ErrorCode.DISPATCH_CANCELLED
+        assert gateway.attempts == 0
+        assert not env.store.read_effects(env.run_id, tenant=TENANT)
+
+    def test_external_replay(self) -> None:
+        # Sample: Book R31 twice. Change the quantity from 1 to 2. Check one send.
+        env = make_env()
+        env.claim("W1")
+        runner = runner_for(env)
+        gateway = FakeFencingGateway()
+
+        def book(qty: int) -> Any:
+            return runner.run_external(
+                operation_id="R31",
+                resource="lot",
+                operation="reserve",
+                request={"qty": qty},
+                gateway=gateway,
+            )
+
+        first = book(1)
+        runner.start_segment(12)
+        assert book(1).result == first.result
+        with pytest.raises(AgencoveryError) as exc:
+            book(2)
+        assert exc.value.code == ErrorCode.OPERATION_CONFLICT
+        assert gateway.attempts == 1
+
+    def test_cancel(self) -> None:
+        # Sample: Lose the lease after R31 reaches the gateway. Check one open intent.
+        env = make_env()
+        env.claim("W1")
+        runner = runner_for(env)
+
+        class Gateway(FakeFencingGateway):
+            def send(self, ctx: Any, request: Any, cancel: Any) -> Any:
+                result = super().send(ctx, request, cancel)
+                runner.lease.mark_lost()
+                assert cancel.wait(0)
+                return result
+
+        gateway = Gateway()
+        with pytest.raises(AgencoveryError) as exc:
+            runner.run_external(
+                operation_id="R31", resource="lot", operation="reserve", request={}, gateway=gateway
+            )
+        assert exc.value.code == ErrorCode.EFFECT_OUTCOME_UNKNOWN
+        with pytest.raises(AgencoveryError) as exc:
+            resumed_runner(env).run_external(
+                operation_id="R31", resource="lot", operation="reserve", request={}, gateway=gateway
+            )
+        assert exc.value.code == ErrorCode.EFFECT_OUTCOME_UNKNOWN
+        assert gateway.attempts == 1
+
     def test_intent_commits_before_the_call(self) -> None:
         # Sample: Book lot 1 of B-77. When the broker call runs, the log ends with EFFECT_INTENT.
         env = make_env()

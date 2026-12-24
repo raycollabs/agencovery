@@ -116,6 +116,7 @@ class SqliteStore(MemoryStore):
     create_run = _atomic(MemoryStore.create_run)
     get_run = _atomic(MemoryStore.get_run)
     claim = _atomic(MemoryStore.claim)
+    check_dispatch = _atomic(MemoryStore.check_dispatch)
     heartbeat = _atomic(MemoryStore.heartbeat)
     read_events = _atomic(MemoryStore.read_events)
     read_effects = _atomic(MemoryStore.read_effects)

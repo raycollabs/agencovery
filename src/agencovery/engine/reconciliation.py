@@ -135,15 +135,14 @@ class ProviderReconciler:
 
     def probe(self, effect_key: str, request: dict[str, Any]) -> ProbeResult:
         op_key = self._key_by_effect.get(effect_key) or str(
-            request.get("provider_idempotency_key")
-            or request.get("operation_id")
-            or effect_key
+            request.get("provider_idempotency_key") or request.get("operation_id") or effect_key
         )
         return self._provider.lookup(op_key)
 
 
 def stable_reservation_key(tenant: str, reservation_id: str, input_body: Mapping[str, Any]) -> str:
     # Sample: Compute key for T-ACME and R31 twice. Check identical op_ key.
-    return "op_" + digest_of([tenant, "reservations", reservation_id, digest_of(dict(input_body))])[
-        :24
-    ]
+    return (
+        "op_"
+        + digest_of([tenant, "reservations", reservation_id, digest_of(dict(input_body))])[:24]
+    )

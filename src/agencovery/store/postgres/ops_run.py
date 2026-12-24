@@ -211,6 +211,14 @@ class RunOps(Base):
 
         return self._run(work)
 
+    def check_dispatch(self, run_id: str, generation: int, *, tenant: str) -> None:
+        def work(tx: Tx) -> None:
+            run = fence(tx, run_id, generation, tenant)
+            if run["cancel_requested"]:
+                raise AgencoveryError(ErrorCode.DISPATCH_CANCELLED, run_id)
+
+        self._run(work)
+
     def heartbeat(
         self, run_id: str, generation: int, *, tenant: str, lease_seconds: int = 30
     ) -> str:

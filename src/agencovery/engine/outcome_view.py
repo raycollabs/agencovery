@@ -22,8 +22,6 @@ def assess_effect(
     session_ref: str | None = None,
     next_check_at: str | None = None,
 ) -> RecoveryAssessment:
-    # Project SUCCEEDED / FAILED / UNKNOWN / PENDING / LOST_OWNERSHIP from durable evidence.
-    # Never includes raw requests, credentials, or stack traces.
     if lost_ownership:
         return RecoveryAssessment(
             tenant_ref=run.tenant,

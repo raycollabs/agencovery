@@ -613,6 +613,12 @@ class MemoryStore(CacheMixin):
         run.resume_count += 1
         return True
 
+    def check_dispatch(self, run_id: str, generation: int, *, tenant: str) -> None:
+        with self._lock:
+            run = self._fence(run_id, generation, tenant)
+            if run.cancel_requested:
+                raise AgencoveryError(ErrorCode.DISPATCH_CANCELLED, run_id)
+
     def heartbeat(
         self, run_id: str, generation: int, *, tenant: str, lease_seconds: int = 30
     ) -> str:

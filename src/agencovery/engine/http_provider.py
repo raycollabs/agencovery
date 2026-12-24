@@ -17,6 +17,7 @@ from agencovery.model import (
     ProbeResult,
     ProbeStatus,
 )
+from agencovery.ports.dispatch import CancellationSignal
 
 
 class ProviderAdapter(Protocol):
@@ -196,6 +197,18 @@ class LocalHttpProviderServer:
 
 
 class HttpProviderClient:
+    def send(
+        self, ctx: DispatchContext, request: Mapping[str, Any], cancel: CancellationSignal
+    ) -> Mapping[str, Any]:
+        cancel.check()
+        remaining = cancel.remaining_seconds()
+        timeout = self._timeout if remaining is None else min(self._timeout, remaining)
+        if timeout <= 0:
+            raise AgencoveryError(ErrorCode.DISPATCH_CANCELLED, ctx.effect_key)
+        return HttpProviderClient(
+            self._base_url, supports_fencing=self.supports_fencing, timeout_seconds=timeout
+        ).submit(ctx, request)
+
     # Sample: Send ctx to local HTTP fixture. Map 409 STALE_GENERATION and 504 timeout to errors.
     def __init__(
         self,
@@ -223,12 +236,19 @@ class HttpProviderClient:
         try:
             with urllib.request.urlopen(req, timeout=self._timeout) as resp:  # noqa: S310
                 data: dict[str, Any] = json.loads(resp.read().decode("utf-8"))
+                if (
+                    not isinstance(data, dict)
+                    or data.get("status") != "accepted"
+                    or data.get("providerIdempotencyKey") != ctx.provider_idempotency_key
+                    or data.get("operationId") != ctx.operation_id
+                ):
+                    raise AgencoveryError(ErrorCode.EFFECT_OUTCOME_UNKNOWN, "unverified receipt")
                 return data
         except urllib.error.HTTPError as err:
             raw = err.read().decode("utf-8", errors="replace")
             try:
                 parsed = json.loads(raw)
-                code = str(parsed.get("code", ""))
+                code = str(parsed.get("code", "")) if isinstance(parsed, dict) else ""
             except ValueError:
                 code = ""
             if err.code == 409 and code == "STALE_GENERATION":
@@ -236,7 +256,7 @@ class HttpProviderClient:
             if err.code == 409 and code == "OPERATION_CONFLICT":
                 raise AgencoveryError(ErrorCode.OPERATION_CONFLICT, ctx.operation_id) from None
             if err.code in (502, 503, 504) or code == "IDEMPOTENCY_EXPIRED":
-                raise TimeoutError(f"http {err.code} {code}") from None
+                raise TimeoutError(f"http {err.code}") from None
             raise AgencoveryError(ErrorCode.EFFECT_OUTCOME_UNKNOWN, f"http {err.code}") from None
 
     def lookup(self, provider_idempotency_key: str) -> ProbeResult:
@@ -249,12 +269,22 @@ class HttpProviderClient:
                 data = json.loads(resp.read().decode("utf-8"))
         except Exception:
             return ProbeResult(ProbeStatus.UNKNOWN, {"definitive": False})
+        if not isinstance(data, dict):
+            return ProbeResult(ProbeStatus.UNKNOWN, {})
         status = str(data.get("status", "UNKNOWN"))
         if status == "FOUND":
             result = data.get("result")
-            return ProbeResult(ProbeStatus.FOUND, dict(result) if isinstance(result, dict) else {})
+            if (
+                not isinstance(result, dict)
+                or result.get("status") != "accepted"
+                or result.get("providerIdempotencyKey") != provider_idempotency_key
+            ):
+                return ProbeResult(ProbeStatus.UNKNOWN, {})
+            return ProbeResult(ProbeStatus.FOUND, dict(result))
         if status == "NOT_FOUND":
-            return ProbeResult(ProbeStatus.NOT_FOUND, {"definitive": bool(data.get("definitive"))})
+            return ProbeResult(
+                ProbeStatus.NOT_FOUND, {"definitive": data.get("definitive") is True}
+            )
         return ProbeResult(ProbeStatus.UNKNOWN, {"definitive": False})
 
 
@@ -265,8 +295,6 @@ class HttpProviderReconciler:
 
     def probe(self, effect_key: str, request: dict[str, Any]) -> ProbeResult:
         key = str(
-            request.get("provider_idempotency_key")
-            or request.get("operation_id")
-            or effect_key
+            request.get("provider_idempotency_key") or request.get("operation_id") or effect_key
         )
         return self._client.lookup(key)

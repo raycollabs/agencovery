@@ -39,7 +39,15 @@ class ModelCache:
         # Sample: The store returns bytes that differ from P-1. Raise CACHE_KEY_COLLISION. No call.
         lease, store = self.runner.lease, self.runner.store
         lease.check()
-        data = canonical_json(request)
+        safe = self.runner.payload_policy.minimize_request(
+            request, operation_kind=EffectClass.MODEL_CALL.value
+        )
+        body = dict(safe.redacted_body)
+        data = canonical_json(
+            body
+            if safe.identity_digest == safe.display_digest
+            else ["masked/v1", safe.identity_digest, body]
+        )
         key_digest = lease.call(store.put_payload, tenant=lease.tenant, data=data)
         entry = lease.call(
             store.cache_get,
@@ -62,7 +70,9 @@ class ModelCache:
             tenant=lease.tenant,
             namespace=self.namespace,
             request_bytes=data,
-            response_bytes=canonical_json(result),
+            response_bytes=canonical_json(
+                dict(self.runner.payload_policy.minimize_result(result).redacted_body)
+            ),
             source_run_id=lease.run_id,
             source_seq=self._receipt_seq(recorded.effect_key, recorded.attempt),
         )

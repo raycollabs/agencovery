@@ -1,23 +1,29 @@
 import json
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
 from agencovery.engine.admission import AdmissionHook, EffectRequest, admit_effect
+from agencovery.engine.dispatch import ControlledDispatcher, ReadOnlyCancelSignal
 from agencovery.engine.fold import SUPERSEDED_NOTE, FoldView, MemoEntry, fold
 from agencovery.engine.lease import LeaseKeeper
 from agencovery.engine.payload_policy import PayloadPolicy
 from agencovery.model import (
     AgencoveryError,
+    Decision,
     DefiniteFailure,
+    DispatchContext,
     EffectClass,
     EffectState,
     ErrorCode,
+    EventKind,
     Outcome,
     canonical_json,
     digest_of,
     effect_key_for,
 )
+from agencovery.ports.dispatch import DispatchGateway
 
 NOTE_KEYS_MAX = 40
 OPEN_ON_RAISE = frozenset(
@@ -52,7 +58,7 @@ class EffectRunner:
         # Sample: Make a runner for R-TRADE-0042 with a fold that holds lot 1. Lot 1 is in the memo.
         self.lease = lease
         self.admission = admission
-        self.payload_policy = payload_policy
+        self.payload_policy = payload_policy or PayloadPolicy()
         self.store = lease.store
         self.view = view or FoldView(lease.run_id)
         self.memo: dict[str, MemoEntry] = dict(self.view.memo)
@@ -96,21 +102,16 @@ class EffectRunner:
     def _safe_request(
         self, request: dict[str, Any], safety_class: EffectClass
     ) -> tuple[str, dict[str, Any]]:
-        if self.payload_policy is None:
-            return digest_of(request), request
         safe = self.payload_policy.minimize_request(request, operation_kind=safety_class.value)
         return safe.identity_digest, dict(safe.redacted_body)
 
     def _safe_result(self, result: dict[str, Any]) -> dict[str, Any]:
-        if self.payload_policy is None:
-            return result
         safe = self.payload_policy.minimize_result(result)
         return dict(safe.redacted_body)
 
     def _reload_committed_receipt(
         self, key: str, attempt: int, request_digest: str, safety_class: EffectClass
     ) -> Recorded | None:
-        # Reload authoritative receipts before propagating a write error or probing.
         self._refresh()
         found = self.memo.get(key)
         if (
@@ -211,14 +212,67 @@ class EffectRunner:
             key, safety_class, stored_request, request_digest, call, reserve_micro_usd
         )
 
+    def run_external(
+        self,
+        *,
+        operation_id: str,
+        resource: str,
+        operation: str,
+        request: dict[str, Any],
+        gateway: DispatchGateway,
+        deadline_monotonic: float | None = None,
+    ) -> Recorded:
+        # Sample: Reserve R31 in segment 1. Repeat R31 in segment 2. Check one send.
+        lease = self.lease
+        lease.check()
+        if not all(v.strip() for v in (operation_id, resource, operation)):
+            raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "empty operation field")
+        signal = ReadOnlyCancelSignal.from_lease(lease, deadline_monotonic=deadline_monotonic)
+        signal.check()
+        request = deepcopy(request)
+        key = digest_of(["external/v1", lease.tenant, lease.run_id, operation_id])
+        cls = EffectClass.EXTERNAL_UNSAFE
+        identity, stored = self._safe_request(
+            {
+                "operation_id": operation_id,
+                "resource": resource,
+                "operation": operation,
+                "provider_idempotency_key": key,
+                "request": request,
+            },
+            cls,
+        )
+
+        def invoke(attempt: int) -> EffectResult:
+            ctx = DispatchContext(
+                tenant=lease.tenant,
+                run_id=lease.run_id,
+                operation_id=operation_id,
+                effect_key=key,
+                provider_idempotency_key=key,
+                resource=resource,
+                operation=operation,
+                input_identity_digest=identity,
+                generation=lease.generation,
+                attempt=attempt,
+                deadline_monotonic=signal.deadline_monotonic,
+                fencing_supported=gateway.supports_fencing,
+            )
+            result = ControlledDispatcher(gateway).dispatch(ctx, request, signal)
+            return EffectResult(dict(result))
+
+        return self._live(key, cls, stored, identity, None, 0, controlled=invoke)
+
     def _live(
         self,
         key: str,
         safety_class: EffectClass,
         request: dict[str, Any],
         request_digest: str,
-        call: Callable[[str], EffectResult],
+        call: Callable[[str], EffectResult] | None,
         reserve: int,
+        *,
+        controlled: Callable[[int], EffectResult] | None = None,
     ) -> Recorded:
         lease, store = self.lease, self.store
         if reserve > self.headroom():
@@ -232,11 +286,43 @@ class EffectRunner:
             for r in lease.call(store.read_effects, lease.run_id, tenant=lease.tenant)
             if r.effect_key == key
         ]
+        if safety_class in (EffectClass.EXTERNAL_UNSAFE, EffectClass.A2A_CALL):
+            for rec in sorted(records, key=lambda r: -r.attempt):
+                if rec.request_digest != request_digest or rec.safety_class != safety_class:
+                    raise AgencoveryError(ErrorCode.OPERATION_CONFLICT, key)
+                if rec.outcome == Outcome.OK or rec.decision == Decision.HAPPENED:
+                    events = lease.call(store.read_events, lease.run_id, tenant=lease.tenant)
+                    for event in reversed(events):
+                        if (event.effect_key, event.attempt) == (
+                            key,
+                            rec.attempt,
+                        ) and event.kind in (EventKind.EFFECT_RECEIPT, EventKind.EFFECT_RESOLVED):
+                            return self._load(
+                                MemoEntry(
+                                    key,
+                                    rec.attempt,
+                                    request_digest,
+                                    rec.result_digest,
+                                    event.body.get("result_payload_digest"),
+                                    safety_class,
+                                )
+                            )
+                    raise AgencoveryError(ErrorCode.EFFECT_OUTCOME_UNKNOWN, key)
+                if rec.outcome != Outcome.ERROR and rec.decision != Decision.NOT_HAPPENED:
+                    raise AgencoveryError(ErrorCode.EFFECT_OUTCOME_UNKNOWN, key)
         if safety_class in OPEN_ON_RAISE and any(r.state == EffectState.INTENT for r in records):
             # Sample: Lot 1 timed out and the intent is open. Book it again. Raise UNKNOWN.
             raise AgencoveryError(ErrorCode.EFFECT_OUTCOME_UNKNOWN, key)
         request_payload = self._put(request)
         attempt = max((r.attempt for r in records), default=0) + 1
+        if controlled is not None:
+
+            def call_controlled(_: str) -> EffectResult:
+                return controlled(attempt)
+
+            call = call_controlled
+        if call is None:
+            raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "missing callback")
         try:
             lease.call(
                 store.write_intent,
@@ -273,7 +359,21 @@ class EffectRunner:
         try:
             if lease.is_cancelled():
                 raise AgencoveryError(ErrorCode.DISPATCH_CANCELLED, key)
+            if safety_class in (
+                EffectClass.EXTERNAL_UNSAFE,
+                EffectClass.EXTERNAL_IDEMPOTENT,
+                EffectClass.A2A_CALL,
+            ):
+                check = getattr(store, "check_dispatch", None)
+                if check is not None:
+                    lease.call(check, lease.run_id, lease.generation, tenant=lease.tenant)
+                elif not lease.heartbeat_once():
+                    lease.check()
+                    raise AgencoveryError(ErrorCode.STORE_UNAVAILABLE, "lease not verified")
+                if lease.is_cancelled():
+                    raise AgencoveryError(ErrorCode.DISPATCH_CANCELLED, key)
             out = call(key)
+            lease.check()
             if not isinstance(out, EffectResult):
                 raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "call result")
             done = out
@@ -282,11 +382,8 @@ class EffectRunner:
             result_digest = payload
         except AgencoveryError as error:
             if error.code == ErrorCode.REDACTION_FAILED and safety_class in OPEN_ON_RAISE:
-                # Late redaction failure after a call: store zero raw data and keep intent open.
                 raise
             if error.code == ErrorCode.STORE_UNAVAILABLE and safety_class in OPEN_ON_RAISE:
-                # Result storage failed after target acceptance: keep intent open for
-                # reconciliation.
                 raise
             billed = safety_class == EffectClass.MODEL_CALL and done.charge_micro_usd > 0
             if (
@@ -349,7 +446,6 @@ class EffectRunner:
             )
         except AgencoveryError as error:
             if error.code in (ErrorCode.STORE_UNAVAILABLE, ErrorCode.ALREADY_RECORDED):
-                # Uncertain receipt commit: reload authoritative store before failing.
                 try:
                     recovered = self._reload_committed_receipt(
                         key, attempt, request_digest, safety_class

@@ -91,7 +91,6 @@ class TestSupersede:
 class TestTenantScope:
     def test_recover_uses_the_tenant_of_the_claimed_run(self) -> None:
         # Sample: T-BETA has run B-81. A worker calls recover with T-ACME -> None.
-        # Calling recover with T-BETA claims B-81 and uses T-BETA on the lease.
         store = MemoryStore()
         run_id = store.create_run(
             tenant="T-BETA",
