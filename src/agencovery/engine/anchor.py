@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from agencovery.engine.fold import check_chain
 from agencovery.model import (
     AgencoveryError,
     AnchorReceipt,
@@ -170,10 +171,15 @@ class AnchorCoordinator:
         self, store: RunStore, *, tenant: str, run_id: str, now: datetime, terminal: bool = False
     ) -> AnchorReceipt | None:
         events = store.read_events(run_id, tenant=tenant)
+        if events and (events[0].seq != 1 or any(e.run_id != run_id for e in events)):
+            raise AgencoveryError(ErrorCode.CHAIN_BROKEN, run_id)
+        check_chain(run_id, events)
         store.verify_chain(run_id, tenant=tenant)
         receipts = self._sink.list_receipts(tenant, run_id)
         if receipts:
             prior = receipts[-1]
+            if prior.seq < self.last_anchored_seq.get((tenant, run_id), 0):
+                raise AgencoveryError(ErrorCode.ANCHOR_ROLLBACK, run_id)
             if not any(e.seq == prior.seq and e.digest == prior.chain_digest for e in events):
                 raise AgencoveryError(ErrorCode.ANCHOR_MISMATCH, run_id)
             self.last_anchored_seq[tenant, run_id] = prior.seq
@@ -202,6 +208,8 @@ class AnchorCoordinator:
     ) -> AnchorReceipt | None:
         key = (tenant_ref, run_id)
         last = self.last_anchored_seq.get(key, 0)
+        if seq < last:
+            raise AgencoveryError(ErrorCode.ANCHOR_ROLLBACK, run_id)
         if not terminal and seq - last < self.cadence_events:
             return None
         try:
@@ -215,6 +223,14 @@ class AnchorCoordinator:
                     "checkpointAt": rfc3339(now),
                 }
             )
+            if (
+                receipt.tenant_ref,
+                receipt.run_id,
+                receipt.seq,
+                receipt.chain_digest,
+                receipt.digest_format,
+            ) != (tenant_ref, run_id, seq, chain_digest, DIGEST_FORMAT):
+                raise AgencoveryError(ErrorCode.ANCHOR_MISMATCH, run_id)
             self.last_anchored_seq[key] = seq
             return receipt
         except AgencoveryError as error:
@@ -229,6 +245,8 @@ class AnchorCoordinator:
 
     def check_coverage(self, tenant_ref: str, run_id: str, current_seq: int) -> AnchorStatus:
         last = self.last_anchored_seq.get((tenant_ref, run_id), 0)
+        if current_seq < last:
+            return AnchorStatus.ANCHOR_ROLLBACK
         if current_seq - last >= self.max_unanchored_interval:
             return AnchorStatus.ANCHOR_STALE
         if not last:
@@ -307,6 +325,10 @@ def verify_anchor(
             seq=seq,
             detail="local prefix digest differs from anchored digest",
             receipt=receipt,
+        )
+    if keys is None:
+        return AnchorVerification(
+            AnchorStatus.ANCHOR_UNVERIFIED, run_id, seq, "verification key required", receipt
         )
     return AnchorVerification(
         status=AnchorStatus.ANCHORED,

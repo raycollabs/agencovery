@@ -40,6 +40,31 @@ class G6R6Tests:
             sink.list_receipts("T-ACME", "R-1")
         assert exc.value.code == ErrorCode.ANCHOR_MISMATCH
 
+    def test_rollback(self) -> None:
+        # Sample: Save 8. Verify without a key. Refuse a terminal checkpoint at 4.
+        sink = FakeAnchorSink()
+        coord = AnchorCoordinator(sink)
+        digest = digest_of({"seq": 8})
+        now = datetime.now(UTC)
+        coord.maybe_checkpoint(
+            tenant_ref="T-ACME", run_id="R-1", seq=8, chain_digest=digest, now=now, terminal=True
+        )
+        check = verify_anchor(
+            sink, tenant_ref="T-ACME", run_id="R-1", seq=8, local_chain_digest=digest
+        )
+        assert check.status == AnchorStatus.ANCHOR_UNVERIFIED
+        assert coord.check_coverage("T-ACME", "R-1", 4) == AnchorStatus.ANCHOR_ROLLBACK
+        with pytest.raises(AgencoveryError) as exc:
+            coord.maybe_checkpoint(
+                tenant_ref="T-ACME",
+                run_id="R-1",
+                seq=4,
+                chain_digest=digest,
+                now=now,
+                terminal=True,
+            )
+        assert exc.value.code == ErrorCode.ANCHOR_ROLLBACK
+
     def test_anchored_history(self) -> None:
         # Sample: Anchor sequence 40. Present a changed prefix at 40. Check a verification failure.
         sink = FakeAnchorSink()
