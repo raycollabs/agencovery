@@ -4,6 +4,7 @@ import itertools
 import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
@@ -31,9 +32,9 @@ class Db:
     store: PostgresStore
 
 
-def make_run(store: PostgresStore, key: str = "trade-0042") -> str:
+def make_run(store: PostgresStore, key: str = "trade-0042", tenant: str = TENANT) -> str:
     return store.create_run(
-        tenant=TENANT,
+        tenant=tenant,
         request_key=key,
         spec_digest=SPEC,
         pins={"model": "scripted-1"},
@@ -172,6 +173,30 @@ class TestPostgresStore:
         ).fetchone()
         assert row is not None
         assert 25 < float(row[0]) <= 30
+
+    def test_race(self, db: Db) -> None:
+        # Sample: Queue B and A. Race two A workers twice. Check one A owner per generation.
+        foreign = make_run(db.store, "foreign", "T-BETA")
+        target = make_run(db.store)
+        for generation, shift in enumerate((0.0, 61.0), 1):
+            barrier = threading.Barrier(2, timeout=10)
+
+            def claim(worker: str, offset: float = shift, gate: threading.Barrier = barrier) -> int:
+                store = PostgresStore(db.dsn, schema=db.schema, clock_shift=lambda: offset)
+                gate.wait()
+                item = store.claim(tenant=TENANT, worker=worker, code_revisions=[CODE])
+                if item is None:
+                    return 0
+                assert item.run.run_id == target
+                return item.run.generation
+
+            with ThreadPoolExecutor(2) as pool:
+                assert sorted(pool.map(claim, ["W1", "W2"])) == [0, generation]
+        with pytest.raises(AgencoveryError) as exc:
+            db.store.heartbeat(target, 1, tenant=TENANT, lease_seconds=30)
+        assert exc.value.code == ErrorCode.STALE_GENERATION
+        other = db.store.claim(tenant="T-BETA", worker="B", code_revisions=[CODE])
+        assert other and other.run.run_id == foreign
 
     def test_parallel_claims_over_two_stores_give_distinct_runs(self, db: Db) -> None:
         # Sample: 6 PENDING runs. 6 threads on 2 stores claim. Get 6 different run IDs.

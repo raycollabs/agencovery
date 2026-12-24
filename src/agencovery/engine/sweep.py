@@ -116,9 +116,7 @@ def sweep(
     if entries and (blobs is None or known is None):
         raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "blobs and runs")
     report = SweepReport(
-        expired_runs=list(
-            store.sweep(tenant=scoped_tenant, global_maintenance=global_maintenance)
-        )
+        expired_runs=list(store.sweep(tenant=scoped_tenant, global_maintenance=global_maintenance))
     )
     referenced: set[str] = set()
     for run_tenant, run_id in known or []:
@@ -128,8 +126,7 @@ def sweep(
             if isinstance(blob, str):
                 referenced.add(blob)
     limit = now - timedelta(seconds=grace_seconds)
-    # A partial tenant listing cannot prove a shared blob is orphaned.
-    can_delete_blobs = global_maintenance and complete
+    can_delete_blobs = global_maintenance and scoped_tenant is None and complete
     for entry in entries:
         if (
             blobs is None

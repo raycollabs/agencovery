@@ -30,7 +30,7 @@ EXPECTED: dict[str, tuple[list[str], list[str]]] = {
         ],
     ),
     "get_run": (RUN, ["tenant"]),
-    "claim": ([], ["worker", "code_revisions", "lease_seconds"]),
+    "claim": ([], ["tenant", "worker", "code_revisions", "lease_seconds"]),
     "heartbeat": (FENCED, ["tenant", "lease_seconds"]),
     "write_intent": (
         FENCED,
@@ -96,7 +96,7 @@ EXPECTED: dict[str, tuple[list[str], list[str]]] = {
     "put_payload": ([], ["tenant", "data"]),
     "get_payload": (["digest"], ["tenant"]),
     "purge_payloads": (RUN, ["tenant", "actor", "reason"]),
-    "sweep": ([], []),
+    "sweep": ([], ["tenant", "global_maintenance"]),
     "open_gate": (FENCED, ["tenant", "gate_id", "proposal_digest", "expires_at"]),
     "decide_gate": (RUN, ["tenant", "gate_id", "proposal_digest", "decision", "actor"]),
     "set_timer": (FENCED, ["tenant", "timer_id", "fire_at"]),

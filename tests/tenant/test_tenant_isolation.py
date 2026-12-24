@@ -53,8 +53,6 @@ class FakeBlobs:
 class G1R1Tests:
     @pytest.mark.parametrize("backend", ["memory", "sqlite"])
     def test_tenant_claim(self, backend: str, tmp_path: Path) -> None:
-        # Sample: Queue B1 first and A1 second at revision V1. Claim for A. Check A1 and unchanged
-        # B1.
         clock = FileClock(tmp_path / "clock")
         store = _make_store(backend, tmp_path, clock)
         try:
@@ -77,8 +75,6 @@ class G1R1Tests:
 
     @pytest.mark.parametrize("backend", ["memory", "sqlite"])
     def test_foreign_only(self, backend: str, tmp_path: Path) -> None:
-        # Sample: Queue B1 only. Recover for A. Check no result and unchanged B1 generation and
-        # audit count.
         clock = FileClock(tmp_path / "clock")
         store = _make_store(backend, tmp_path, clock)
         try:
@@ -111,7 +107,6 @@ class G1R1Tests:
                     recover(store, tenant=bad, worker="W-A", code_revisions=[REV])
                 assert exc2.value.code is ErrorCode.TENANT_SCOPE_REQUIRED
 
-            # Mismatched return from a buggy store must fail closed.
             class BadStore:
                 def claim(self, **kwargs: Any) -> Any:
                     return store.claim(
@@ -161,7 +156,6 @@ class G1R1Tests:
             assert blobs.deleted == []
             assert store.get_run(b1, tenant="T-BETA").state is RunState.RUNNING
 
-            # Explicit global maintenance with complete listing may delete orphan blobs.
             rep_global = sweep(
                 store,
                 now=clock(),

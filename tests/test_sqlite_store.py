@@ -77,7 +77,7 @@ def test_reopen_keeps_run_state_and_chain(db_path: str) -> None:
     # Sample: Create and claim R-TRADE-0042. Close. Reopen. Read RUNNING and verify the chain.
     first = SqliteStore(db_path)
     run_id = make_run(first)
-    claimed = first.claim(worker="W1", code_revisions=[REV])
+    claimed = first.claim(tenant=TENANT, worker="W1", code_revisions=[REV])
     first.close()
     assert claimed is not None
     second = SqliteStore(db_path)
@@ -107,10 +107,10 @@ def test_failed_flush_rolls_back_the_whole_call(
         with monkeypatch.context() as patch:
             patch.setattr(store_module, "flush_run", broken)
             with pytest.raises(AgencoveryError) as caught:
-                store.claim(worker="W1", code_revisions=[REV])
+                store.claim(tenant=TENANT, worker="W1", code_revisions=[REV])
         assert caught.value.code == ErrorCode.STORE_UNAVAILABLE
         assert caught.value.detail == "OperationalError"
-        again = store.claim(worker="W1", code_revisions=[REV])
+        again = store.claim(tenant=TENANT, worker="W1", code_revisions=[REV])
         assert again is not None and again.run.generation == 1
     finally:
         store.close()
@@ -130,7 +130,7 @@ def test_clock_is_read_inside_the_write_transaction(db_path: str) -> None:
     holder.append(store)
     try:
         make_run(store)
-        assert store.claim(worker="W1", code_revisions=[REV]) is not None
+        assert store.claim(tenant=TENANT, worker="W1", code_revisions=[REV]) is not None
         assert seen and all(seen)
     finally:
         store.close()
@@ -155,7 +155,7 @@ def race(first: SqliteStore, second: SqliteStore, revision: str) -> dict[str, Cl
 
     def attempt(name: str, store: SqliteStore) -> None:
         gate.wait(timeout=30)
-        results[name] = store.claim(worker=name, code_revisions=[revision])
+        results[name] = store.claim(tenant=TENANT, worker=name, code_revisions=[revision])
 
     threads = [
         threading.Thread(target=attempt, args=("W1", first)),

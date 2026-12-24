@@ -103,6 +103,7 @@ def _sweep_checks(store: Any, run_id: str, blob_dir: str, now: Any) -> list[str]
     report = sweep(
         store,
         now=now,
+        global_maintenance=True,
         runs=[(TENANT, run_id)],
         blobs=blobs,
         candidates=entries,
