@@ -37,8 +37,6 @@ def require_tenant(tenant: str | None) -> str:
 
 @dataclass(frozen=True)
 class ClaimScope:
-    # Sample: Build ClaimScope.single("T-ACME"). Rejects empty or blank scopes. Never means all
-    # tenants.
     tenants: frozenset[str]
     schema_version: str = CONTRACT_SCHEMA_VERSION
 
@@ -116,8 +114,6 @@ class SafePayload:
 
 @dataclass(frozen=True)
 class DispatchContext:
-    # Sample: Binds stable operation_id and provider_idempotency_key across worker/generation
-    # changes.
     tenant: str
     run_id: str
     operation_id: str
@@ -163,8 +159,6 @@ class DispatchContext:
 
 @dataclass(frozen=True)
 class RecoveryAssessment:
-    # Sample: Read projection consumed by Tunrai M8 and Agencution. Omits raw requests, secrets and
-    # traces.
     tenant_ref: str
     run_id: str
     generation: int

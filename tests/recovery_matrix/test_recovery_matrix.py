@@ -53,12 +53,9 @@ def _open_claim(store: SqliteStore, tenant: str, worker: str, lease: int = 30) -
 
 class G5R7Tests:
     def test_fault_matrix(self, tmp_path: Path) -> None:
-        # Sample: Stop R1 at each listed boundary. Recover twice. Check each expected state and
-        # target count.
         clock = FileClock(tmp_path / "clock")
         db = str(tmp_path / "matrix.db")
 
-        # 1. Before intent commit: 0 intents, 0 target calls.
         s1 = SqliteStore(db, clock)
         try:
             r1 = _create(s1, "T-ACME", "B1-before-intent")
@@ -68,7 +65,6 @@ class G5R7Tests:
         finally:
             s1.close()
 
-        # 2. After intent commit, before handoff: open intent, 0 target calls.
         s2 = SqliteStore(db, clock)
         try:
             r2 = _create(s2, "T-ACME", "B2-after-intent")
@@ -91,7 +87,6 @@ class G5R7Tests:
         finally:
             s2.close()
 
-        # 3. After final ownership check, before send: enforcing gateway blocks old generation.
         gw = FakeFencingGateway(supports_fencing=True)
         gw.advance_generation("R-B3", 2)
         ctx_old = DispatchContext(
@@ -113,8 +108,6 @@ class G5R7Tests:
         assert exc_b3.value.code is ErrorCode.STALE_GENERATION
         assert gw.accepted == 0
 
-        # 4 & 5. After target acceptance, before result storage (and during callback):
-        # 1 acceptance, open intent, no blind repeat on second call.
         s5 = SqliteStore(db, clock)
         try:
             r5 = _create(s5, "T-ACME", "B5-after-accept")
@@ -141,7 +134,6 @@ class G5R7Tests:
             assert exc5.value.code is ErrorCode.EFFECT_OUTCOME_UNKNOWN
             assert t5.snapshot()["accepted"] == 1
 
-            # 8. Reconcile twice: single resolution and 1 acceptance.
             class FoundProbe:
                 def probe(self, effect_key: str, request: dict[str, Any]) -> ProbeResult:
                     snap = t5.snapshot()
@@ -162,7 +154,6 @@ class G5R7Tests:
         finally:
             s5.close()
 
-        # 6. After safe payload storage, before receipt: payload alone never marks completion.
         s6 = SqliteStore(db, clock)
         try:
             r6 = _create(s6, "T-ACME", "B6-payload-only")
@@ -174,7 +165,6 @@ class G5R7Tests:
         finally:
             s6.close()
 
-        # 7. After receipt commit, before acknowledgement: reuse original receipt, 1 acceptance.
         s7 = SqliteStore(db, clock)
         try:
             r7 = _create(s7, "T-ACME", "B7-ack-loss")
@@ -204,8 +194,6 @@ class G5R7Tests:
             s7.close()
 
     def test_overlap_unknown(self, tmp_path: Path) -> None:
-        # Sample: Pause an accepted call before its receipt. Transfer ownership. Check one target
-        # acceptance and a wait or proven result.
         clock = FileClock(tmp_path / "clock")
         db = str(tmp_path / "overlap.db")
         t = ScriptedTarget(tmp_path / "overlap_target.json")
@@ -243,8 +231,6 @@ class G5R7Tests:
 
 class G5R8Tests:
     def test_single_claim(self, tmp_path: Path) -> None:
-        # Sample: Release two independent workers together for A1. Check one winner and one claim
-        # event.
         clock = FileClock(tmp_path / "clock")
         db = str(tmp_path / "race_single.db")
         seed = SqliteStore(db, clock)
@@ -288,8 +274,6 @@ class G5R8Tests:
             check.close()
 
     def test_mixed_tenants(self, tmp_path: Path) -> None:
-        # Sample: Queue A1 and B1. Run workers A and B concurrently. Check each receives only its
-        # own run.
         clock = FileClock(tmp_path / "clock")
         db = str(tmp_path / "race_mixed.db")
         seed = SqliteStore(db, clock)
@@ -328,8 +312,6 @@ class G5R8Tests:
         assert got_by_tenant["T-BETA"].run.run_id == b1
 
     def test_expired_takeover(self, tmp_path: Path) -> None:
-        # Sample: Expire generation 1. Race two successors. Check one generation 2 and refusal of
-        # generation 1 writes.
         clock = FileClock(tmp_path / "clock")
         db = str(tmp_path / "race_expire.db")
         seed = SqliteStore(db, clock)

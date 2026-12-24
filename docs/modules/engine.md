@@ -224,7 +224,7 @@ It stops at the first intent that needs review. The store allows one NEEDS_REVIE
 `recover(store, ...)` claims one run and brings it to RUNNING, to a wait state or to an end state. It returns None when no run fits.
 It returns a `RecoveryResult` with the run view, the lease keeper, the effect runner, the state payload and a `restored` flag.
 The caller starts the lease keeper with `with result.lease:`.
-The store claim has no tenant filter. Thus `recover` uses `claim.run.tenant` for the lease and for each later call. The `tenant` argument does not change this (ENG-3).
+Pass the authorized tenant to every claim. The store selects and claims a run for this tenant in one operation. Recovery rejects a mismatched response before it reads the run data.
 
 Steps (plan 2.8):
 1. `claim`. The store adds 1 to the generation. It handles the lease expiry, the resume limit and the recovery-off rule.
@@ -328,15 +328,15 @@ Steps (plan 2.8):
 
 ## engine.sweep
 
-`sweep(store, now=..., runs=..., blobs=..., candidates=..., grace_seconds=3600, complete=False, sample=100)` returns a `SweepReport`.
+`sweep(store, tenant=..., now=..., runs=..., blobs=..., candidates=..., grace_seconds=3600, complete=False, sample=100)` returns a `SweepReport`.
 
-1. Expired runs. It calls `store.sweep()`. The store moves each expired run: CANCELLED with a cancel request, LOST RECOVERY_OFF with recovery off,
+1. Expired runs. It calls `store.sweep(tenant=tenant)`. The store moves each expired run: CANCELLED with a cancel request, LOST RECOVERY_OFF with recovery off,
    FAILED RESUME_LIMIT at the limit, else PENDING with `wait_code` LEASE_EXPIRED. A second sweep changes nothing.
 2. Orphan blobs. The caller gives `candidates` (digest and creation time) and the list `runs` of (tenant, run ID).
    A blob is an orphan when no CHECKPOINT event of any listed run names it and it is older than the grace time.
    The sweep calls `BlobStore.delete(digest, actor, reason)`. The blob store writes the audit row.
    A BLOB_NOT_FOUND on delete goes to `missing_blobs`, not to `deleted_blobs`. Thus a repeat is safe and the report is exact (ENG-9).
-   The sweep deletes no blob unless the caller passes `complete=True` (ENG-5). The default is False and all candidates stay.
+   Only an authorized maintenance job with `global_maintenance=True`, no tenant filter and `complete=True` can delete blobs. The default is False and all candidates stay.
    Risk: with `complete=True` and a partial `runs` list, the sweep deletes the snapshot of each run that is not in the list. The next recovery of that run ends LOST.
    The caller must state that the list holds all runs of the store. The `RunStore` port has no list method (contract v1 item, OI-35).
    Candidates with no `runs` give BAD_ARGUMENT. A missing run list could delete a live blob.
@@ -460,7 +460,7 @@ Not done: the state SUSPENDED has no engine function. No caller moves a run into
 
 1. `AdmissionHook` is an optional object with two methods: `before_claim(ClaimRequest)` and `before_effect(EffectRequest)`.
 2. Each method returns True to allow. Any other result refuses.
-3. `ClaimRequest` holds the worker, the code revisions and the lease time. `EffectRequest` holds the run ID, the effect key, the safety class, the request digest and the reserve. Neither holds payload text.
+3. `ClaimRequest` holds the tenant, the worker, the code revisions and the lease time. `EffectRequest` holds the run ID, the effect key, the safety class, the request digest and the reserve. Neither holds payload text.
 4. `recover(..., admission=hook)` calls `before_claim` before `store.claim`. A refusal raises PERMISSION_DENIED. The run stays PENDING and the log stays the same.
 5. `EffectRunner(..., admission=hook)` calls `before_effect` for a live effect. The call comes after the budget check and before the payload write and the intent. A refusal raises PERMISSION_DENIED. No intent and no call happen.
 6. A memo hit calls no hook, because it starts no effect.
@@ -551,7 +551,7 @@ Not done: the state SUSPENDED has no engine function. No caller moves a run into
 
 ## Model cache and secrets
 
-`ModelCache.call` stores the request you give it as a payload. The payload address is the cache key. The cache does not redact the request or the result.
+`ModelCache.call` applies the runner policy to the request and result. When masking changes the request, the key includes the original identity digest and the safe body.
 
 Rule: a caller who uses `ModelCache` directly must remove secrets from the request and the result before the call. Use the redactor of the session for this. A caller who uses `Session.effect` gets the redaction without extra work.
 

@@ -6,4 +6,10 @@
 - `redacted_body` / `display_digest`: minimized output produced by `RuleRedactor` in redact mode.
 - `replay_fields`: explicit per-`operation_kind` allowlist; `check_replay_safe()` refuses any masked `[REDACTED]` sentinel so live requests are never reconstructed from placeholders.
 - `minimize_result()`: covers results, probes, and manual review evidence; raises `REDACTION_FAILED` so callers preserve unresolved status if late sanitization fails.
-- Unclassifiable inputs (raw objects, floats in hashed bodies, or unretainable required replay fields) fail closed with `UNSAFE_PAYLOAD` before dispatch.
+- Unclassifiable inputs (raw objects, floats in hashed bodies, or unretainable required replay fields) fail closed before dispatch. Floats retain the FLOAT_IN_HASHED_BODY error. Other invalid requests raise UNSAFE_PAYLOAD.
+
+The runner applies the policy to direct calls, cache entries, recovered results and manual evidence.
+The default rules detect known field names and patterns. Unknown text can contain private data.
+Configure project-specific keys and known values before use. Use opaque handles for credentials.
+Do not put private values in field names, operation identifiers, exception text or note bodies.
+Do not reuse old cache namespaces until the host has inspected or purged their entries.

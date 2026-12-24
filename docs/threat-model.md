@@ -27,7 +27,7 @@ This page states the trust boundary for `v0.3.0`. The design rules come from the
 5. Restore refuses an absolute path, `..`, a link, a special file and a size past the limit.
 6. Each blob and each payload is checked against its digest before use.
 7. Each query has a tenant scope. Each write has a fence check. The lease uses the store clock.
-8. The adapter session (`adapters.generic:Session`) redacts a request, a result and a note before the write. Refuse mode stops the effect. Redact mode replaces the finding. A secret reaches the log as a handle, not as the value. Direct `engine.effects:EffectRunner` and `engine.cache:ModelCache` callers redact before the call.
+8. The adapter session (`adapters.generic:Session`) redacts a request, a result and a note before the write. Refuse mode stops the effect. Redact mode replaces the finding. A secret reaches the log as a handle, not as the value. Direct calls through EffectRunner and ModelCache apply a payload policy before storage.
 9. Stored data is JSON. The design does not use pickle and does not eval stored data.
 10. Error text does not contain payload text.
 
@@ -50,7 +50,7 @@ This page states the trust boundary for `v0.3.0`. The design rules come from the
 6. A secret that the worker prints or sends before the redactor runs.
 7. An application NOTE with `app_kind` `engine.superseded`. The store keeps no actor on a NOTE. The fold of the engine accepts such a NOTE and removes the named receipt from the memo. The replay of that key then gives ALREADY_RECORDED and the run stays in RECOVERING. This is a contract v1 item (review finding ENG-2).
 8. A model reply that differs after resume. The design records the reply so the open segment can run again. It does not make the model deterministic.
-9. A call of `EffectRunner` or `ModelCache` that does not use an adapter session. These two do not redact. Only the adapter session redacts the request and the result.
+9. Secrets outside the configured rules, direct store writes, old records and application logs remain the responsibility of the host. Restrict access to digests of low-entropy values.
 10. A worker of one tenant that claims a run of another tenant. `claim` and `sweep` work on the whole store. A tenant is a scope for reads and writes, not for claims. Run one store for each trust domain.
 
 ## Checklist status

@@ -9,7 +9,6 @@ from typing import Any
 
 @dataclass
 class ScriptedTarget:
-    # Independent persisted target outside worker transactions.
     ledger_path: Path
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
