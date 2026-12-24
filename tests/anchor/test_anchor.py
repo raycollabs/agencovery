@@ -1,10 +1,45 @@
+import secrets
+import sqlite3
 from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
 
 from agencovery.engine.anchor import AnchorCoordinator, FakeAnchorSink, verify_anchor
-from agencovery.model import AnchorStatus, digest_of
+from agencovery.engine.sqlite_anchor import SqliteAnchorSink
+from agencovery.model import AgencoveryError, AnchorStatus, ErrorCode, digest_of
 
 
 class G6R6Tests:
+    def test_anchor(self, tmp_path: Path) -> None:
+        # Sample: Restart at 4. Rotate the key at 8. Change receipt 4. Check rejection.
+        path = tmp_path / "audit.db"
+        keys = {"a": secrets.token_bytes(32), "b": secrets.token_bytes(32)}
+        for seq, version in ((4, "a"), (8, "b")):
+            sink = SqliteAnchorSink(path, signer_id="audit", keys=keys, active=version)
+            coord = AnchorCoordinator(sink, cadence_events=4)
+            receipt = coord.maybe_checkpoint(
+                tenant_ref="T-ACME",
+                run_id="R-1",
+                seq=seq,
+                chain_digest=digest_of({"seq": seq}),
+                now=datetime.now(UTC),
+            )
+            assert receipt and receipt.key_version == version
+        assert len(sink.list_receipts("T-ACME", "R-1")) == 2
+        assert not sink.list_receipts("T-BETA", "R-1")
+        db = sqlite3.connect(path)
+        try:
+            with db:
+                db.execute(
+                    "UPDATE audit_receipts SET body=replace(body,'audit','other') WHERE seq=4"
+                )
+        finally:
+            db.close()
+        with pytest.raises(AgencoveryError) as exc:
+            sink.list_receipts("T-ACME", "R-1")
+        assert exc.value.code == ErrorCode.ANCHOR_MISMATCH
+
     def test_anchored_history(self) -> None:
         # Sample: Anchor sequence 40. Present a changed prefix at 40. Check a verification failure.
         sink = FakeAnchorSink()
@@ -53,8 +88,6 @@ class G6R6Tests:
         assert res.status is AnchorStatus.ANCHOR_MISSING
 
     def test_anchor_outage(self) -> None:
-        # Sample: Stop the sink for two intervals. Check a stale alert and no claim of current
-        # coverage.
         sink = FakeAnchorSink()
         sink.set_offline(True)
         coord = AnchorCoordinator(sink, cadence_events=40, max_unanchored_interval=40)
