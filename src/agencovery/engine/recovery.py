@@ -5,6 +5,7 @@ from agencovery.engine.admission import AdmissionHook, ClaimRequest, admit_claim
 from agencovery.engine.effects import EffectRunner
 from agencovery.engine.fold import FoldView, check_chain, fold
 from agencovery.engine.lease import LeaseKeeper
+from agencovery.engine.payload_policy import PayloadPolicy
 from agencovery.engine.unknown import UnknownPolicy, resolve_open_intents
 from agencovery.model import (
     AgencoveryError,
@@ -67,6 +68,7 @@ def recover(
     workspace: Path | None = None,
     snapshotter: Snapshotter | None = None,
     policy: UnknownPolicy | None = None,
+    payload_policy: PayloadPolicy | None = None,
     reconciler: Reconciler | None = None,
     lease_seconds: int = 30,
     admission: AdmissionHook | None = None,
@@ -102,7 +104,13 @@ def recover(
     if run.cancel_requested:
         return _stop(lease, RunState.CANCELLED, None, {})
     if run.state == RunState.RUNNING:
-        return RecoveryResult(run, lease, EffectRunner(lease, admission=admission), None, False)
+        return RecoveryResult(
+            run,
+            lease,
+            EffectRunner(lease, admission=admission, payload_policy=payload_policy),
+            None,
+            False,
+        )
     checkpoint = lease.call(store.latest_checkpoint, run.run_id, tenant=tenant)
     since = max(checkpoint.seq - 1, 0) if checkpoint else 0
     events = lease.call(store.read_events, run.run_id, tenant=tenant, after_seq=since)
@@ -162,7 +170,7 @@ def recover(
             },
         )
     view = fold(run.run_id, events, FoldView(run.run_id, last_seq=since))
-    outcome = resolve_open_intents(lease, view, policy, reconciler)
+    outcome = resolve_open_intents(lease, view, policy, reconciler, payload_policy)
     current = lease.call(store.get_run, run.run_id, tenant=tenant)
     if outcome.review_key is not None:
         return RecoveryResult(current, lease, None, state_payload, checkpoint is not None)
@@ -182,5 +190,9 @@ def recover(
     view = fold(run.run_id, again, FoldView(run.run_id, last_seq=since))
     current = lease.call(store.get_run, run.run_id, tenant=tenant)
     return RecoveryResult(
-        current, lease, EffectRunner(lease, view, admission), state_payload, checkpoint is not None
+        current,
+        lease,
+        EffectRunner(lease, view, admission, payload_policy),
+        state_payload,
+        checkpoint is not None,
     )

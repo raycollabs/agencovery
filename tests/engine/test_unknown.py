@@ -149,11 +149,13 @@ class TestUnknownRule:
     def test_unsafe_write_not_found_runs_again(self) -> None:
         # Sample: The probe finds no email E-9. Resolve NOT_HAPPENED. The send runs again.
         env, key = crash_with_open(EffectClass.EXTERNAL_UNSAFE)
-        out = resolve_open_intents(lease_for(env), view_of(env), None, Probe(ProbeStatus.NOT_FOUND))
+        out = resolve_open_intents(
+            lease_for(env), view_of(env), None, Probe(ProbeStatus.NOT_FOUND, {"definitive": True})
+        )
         assert out.resolved == (key,)
         assert effect_of(env, key).decision == Decision.NOT_HAPPENED
 
-    @pytest.mark.parametrize("status", [ProbeStatus.UNKNOWN, None])
+    @pytest.mark.parametrize("status", [ProbeStatus.UNKNOWN, ProbeStatus.NOT_FOUND, None])
     def test_unsafe_write_without_answer_needs_review(self, status: ProbeStatus | None) -> None:
         # Sample: The probe says UNKNOWN, or no probe exists. The run needs review.
         env, key = crash_with_open(EffectClass.EXTERNAL_UNSAFE)
@@ -381,7 +383,7 @@ class TestA2aClass:
         class CaptureProbe:
             def probe(self, _k: str, req: dict[str, Any]) -> ProbeResult:
                 seen_req.append(req)
-                return ProbeResult(ProbeStatus.NOT_FOUND, {})
+                return ProbeResult(ProbeStatus.NOT_FOUND, {"definitive": True})
 
         assert resolve_open_intents(
             lease_for(env4), view_of(env4), None, CaptureProbe()

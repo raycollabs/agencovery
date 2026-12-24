@@ -43,7 +43,7 @@ class BrokerReconciler:
     def probe(self, effect_key: str, request: dict[str, Any]) -> ProbeResult:
         found = self._broker.probe(effect_key)
         if found is None:
-            return ProbeResult(ProbeStatus.NOT_FOUND)
+            return ProbeResult(ProbeStatus.NOT_FOUND, {"definitive": True})
         return ProbeResult(ProbeStatus.FOUND, {"booking_id": found["id"], "lot": found["lot"]})
 
 

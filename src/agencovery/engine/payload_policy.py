@@ -16,7 +16,6 @@ DEFAULT_REQUIRED_REPLAY: frozenset[str] = frozenset()
 
 
 def _normalize_for_identity(value: Any) -> Any:
-    # Preserve business input differences while never embedding raw secret objects.
     if isinstance(value, SecretRef):
         return {"$secretRef": value.name}
     if isinstance(value, dict):
@@ -26,7 +25,6 @@ def _normalize_for_identity(value: Any) -> Any:
     if value is None or isinstance(value, bool | int | str):
         return value
     if isinstance(value, float):
-        # Convert deterministically only for display? Digests forbid floats per model contract.
         raise AgencoveryError(ErrorCode.FLOAT_IN_HASHED_BODY, "float in identity payload")
     raise AgencoveryError(ErrorCode.UNSAFE_PAYLOAD, f"unclassifiable value {type(value).__name__}")
 
@@ -83,8 +81,6 @@ def _diff_paths(raw: Any, clean: Any, prefix: str, out: list[str]) -> None:
 
 @dataclass(frozen=True)
 class PayloadPolicy:
-    # Sample: Minimize request/result payloads before persistence; separate business identity from
-    # redacted display.
     redactor: RuleRedactor = field(default_factory=RuleRedactor)
     approved_replay_fields: Mapping[str, frozenset[str]] = field(default_factory=dict)
     required_replay_fields: Mapping[str, frozenset[str]] = field(default_factory=dict)
@@ -112,8 +108,8 @@ class PayloadPolicy:
 
         try:
             redacted_raw, _findings = self.redactor.redacting().redact(raw_dict)
-        except AgencoveryError as error:
-            raise AgencoveryError(ErrorCode.UNSAFE_PAYLOAD, error.detail) from error
+        except Exception:
+            raise AgencoveryError(ErrorCode.UNSAFE_PAYLOAD, "request sanitization failed") from None
 
         paths: list[str] = []
         _diff_paths(raw_dict, redacted_raw, "$", paths)
@@ -146,8 +142,6 @@ class PayloadPolicy:
         )
 
     def minimize_result(self, raw_result: Any) -> SafePayload:
-        # Used for results, probe evidence, and manual review records. Raises REDACTION_FAILED on
-        # failure.
         try:
             if isinstance(raw_result, Mapping):
                 as_obj: Any = dict(raw_result)
@@ -170,7 +164,11 @@ class PayloadPolicy:
                 secret_refs=tuple(sorted(set(secret_refs))),
             )
         except AgencoveryError as error:
-            raise AgencoveryError(ErrorCode.REDACTION_FAILED, error.detail) from None
+            if error.code == ErrorCode.FLOAT_IN_HASHED_BODY:
+                raise AgencoveryError(error.code, "float in result") from None
+            raise AgencoveryError(
+                ErrorCode.REDACTION_FAILED, "result sanitization failed"
+            ) from None
         except Exception as error:
             raise AgencoveryError(
                 ErrorCode.REDACTION_FAILED, f"result sanitization failed: {type(error).__name__}"
@@ -181,7 +179,6 @@ class PayloadPolicy:
         return str(clean["error"])
 
     def check_replay_safe(self, payload: SafePayload) -> dict[str, Any]:
-        # Refuse to reconstruct a live request from masked placeholder values.
         if _contains_redacted_sentinel(dict(payload.replay_fields)):
             raise AgencoveryError(
                 ErrorCode.UNSAFE_PAYLOAD,

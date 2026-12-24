@@ -48,8 +48,6 @@ def _setup(tmp_path: Path) -> tuple[MemoryStore, str, LeaseKeeper]:
 
 class G4R4Tests:
     def test_result_write_fault(self, tmp_path: Path) -> None:
-        # Sample: Accept O417 once. Fail result storage. Check an open intent and no retry before
-        # reconciliation.
         store, run_id, lease = _setup(tmp_path)
         accepted = {"n": 0}
         real_put = store.put_payload
@@ -57,7 +55,7 @@ class G4R4Tests:
 
         def flaky_put(*, tenant: str, data: bytes) -> str:
             calls["put"] += 1
-            if calls["put"] >= 2:  # request succeeds, result storage stays unavailable
+            if calls["put"] >= 2:
                 raise AgencoveryError(ErrorCode.STORE_UNAVAILABLE, "disk full")
             return real_put(tenant=tenant, data=data)
 
@@ -80,7 +78,6 @@ class G4R4Tests:
         effs = store.read_effects(run_id, tenant="T-ACME")
         assert len(effs) == 1 and effs[0].state is EffectState.INTENT
 
-        # Attempting again while open must refuse with EFFECT_OUTCOME_UNKNOWN and zero extra sends.
         with pytest.raises(AgencoveryError) as exc2:
             runner.run_effect(
                 step="O417",
@@ -92,8 +89,6 @@ class G4R4Tests:
         assert accepted["n"] == 1
 
     def test_receipt_commit_unknown(self, tmp_path: Path) -> None:
-        # Sample: Commit a receipt and lose its acknowledgement. Reopen the store. Check the
-        # original result and one provider call.
         store, run_id, lease = _setup(tmp_path)
         accepted = {"n": 0}
         real_write_receipt = store.write_receipt
@@ -128,8 +123,6 @@ class G4R4Tests:
         assert view.outcome is RecoveryOutcome.SUCCEEDED
 
     def test_probe_inconclusive(self, tmp_path: Path) -> None:
-        # Sample: Return an inconclusive probe for O417. Check NEEDS_REVIEW and one original
-        # submission.
         store, run_id, lease = _setup(tmp_path)
         runner = EffectRunner(lease)
         with pytest.raises(TimeoutError):
@@ -156,8 +149,6 @@ class G4R4Tests:
         assert store.get_run(run_id, tenant="T-ACME").state is RunState.NEEDS_REVIEW
 
     def test_late_redaction_failure(self, tmp_path: Path) -> None:
-        # Sample: Reject the response during sanitization after acceptance. Check no raw result and
-        # no automatic unsafe repeat.
         store, run_id, lease = _setup(tmp_path)
         accepted = {"n": 0}
         policy = PayloadPolicy(redactor=RuleRedactor(known=frozenset({"CANARY17"})))
@@ -165,7 +156,6 @@ class G4R4Tests:
 
         def submit(key: str) -> EffectResult:
             accepted["n"] += 1
-            # Return an unclassifiable object so late sanitization raises REDACTION_FAILED.
             return EffectResult({"order": "O417", "bad": object()})
 
         with pytest.raises(AgencoveryError) as exc:
@@ -179,7 +169,6 @@ class G4R4Tests:
         assert accepted["n"] == 1
         effs = store.read_effects(run_id, tenant="T-ACME")
         assert len(effs) == 1 and effs[0].state is EffectState.INTENT
-        # Verify raw secret CANARY17 was never persisted in request payload.
         for (_, _), raw in store._payloads.items():
             if raw is not None:
                 assert b"CANARY17" not in raw

@@ -28,7 +28,7 @@ REVIEW_RETRIES = 2
 @dataclass(frozen=True)
 class UnknownPolicy:
     hold: frozenset[EffectClass] = frozenset()
-    require_definitive_not_found: bool = False
+    require_definitive_not_found: bool = True
 
 
 @dataclass(frozen=True)
@@ -57,11 +57,7 @@ def _settle(
 ) -> None:
     digest = payload = None
     if result is not None:
-        clean = (
-            dict(payload_policy.minimize_result(result).redacted_body)
-            if payload_policy is not None
-            else result
-        )
+        clean = dict((payload_policy or PayloadPolicy()).minimize_result(result).redacted_body)
         data = canonical_json(clean)
         payload = lease.call(lease.store.put_payload, tenant=lease.tenant, data=data)
         digest = payload
@@ -142,6 +138,7 @@ def resolve_open_intents(
     # Sample: Crash in the booking of lot 1. Resolve NOT_HAPPENED. The retry keeps the same key.
     # Sample: Crash in an email with no probe. NEEDS_REVIEW EFFECT_OUTCOME_UNKNOWN.
     policy = policy or UnknownPolicy()
+    payload_policy = payload_policy or PayloadPolicy()
     done: list[str] = []
     for effect in view.open_intents:
         lease.check()
@@ -221,11 +218,7 @@ def resolve_review(
         review_seq = _review_seq(store, run_id, tenant, effect_key)
     digest = payload = None
     if result is not None:
-        clean = (
-            dict(payload_policy.minimize_result(result).redacted_body)
-            if payload_policy is not None
-            else result
-        )
+        clean = dict((payload_policy or PayloadPolicy()).minimize_result(result).redacted_body)
         data = canonical_json(clean)
         digest = digest_of(clean)
         payload = store.put_payload(tenant=tenant, data=data)
