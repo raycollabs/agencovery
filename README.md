@@ -27,9 +27,9 @@ The first worker stops after the demo broker books the first lot but before the 
 | [LangGraph adapter](docs/modules/langgraph.md) | See how the adapter wraps a graph and inspect the [worker recovery test](tests/kill/test_langgraph_kill.py). |
 | [Deep Agents adapter](docs/modules/deepagents.md) | Follow the agent integration and inspect the [worker recovery test](tests/kill/test_deepagents_kill.py). |
 
-## How Tunrai resumed a DeepSeek session
+## How an agent platform resumed a DeepSeek session
 
-What happens if a worker stops just after it saves a design? In a Tunrai integration test with Agencovery v0.3.0rc9, we simulated that interruption immediately after the `DESIGN` checkpoint. A second worker claimed the run at generation 2 and finished the session.
+What happens if a worker stops just after it saves a design? In an agent platform integration test with Agencovery v0.3.0rc9, we simulated that interruption immediately after the `DESIGN` checkpoint. A second worker claimed the run at generation 2 and finished the session.
 
 The session made **two live DeepSeek calls**. The event log contained **zero duplicate stage acceptances**, measured by effect key. The [trade-flow example](examples/trade_flows/PROOF.txt) checks duplicate bookings separately.
 
