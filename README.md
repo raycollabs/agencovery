@@ -35,7 +35,7 @@ The session made **two live DeepSeek calls**. The event log contained **zero dup
 
 ## Status
 
-The [v0.3.0 source](https://github.com/raycollabs/agencovery/tree/v0.3.0) supports in-memory storage, SQLite and optional PostgreSQL. The API can change before 1.0. See the [version policy](docs/versioning.md), [guarantees](docs/guarantees.md) and [threat model](docs/threat-model.md).
+The [v0.4.0 source](https://github.com/raycollabs/agencovery/tree/v0.4.0) supports in-memory storage, SQLite and optional PostgreSQL. The API can change before 1.0. See the [version policy](docs/versioning.md), [guarantees](docs/guarantees.md) and [threat model](docs/threat-model.md).
 
 ## Checks
 

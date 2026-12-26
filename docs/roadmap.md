@@ -1,10 +1,14 @@
 # Roadmap
 
-Status: after release candidate 0.3.0rc2. No dates.
+Status: for release 0.4.0. No dates.
 
 ## Done in phase 3 core
 
 Segment compaction (archive and link), lazy invalidation, decision lineage, offline replay, trajectory export, retry taxonomy, A2A effect class (contract v2).
+
+## Done in 0.4.0
+
+Tenant scope on each claim and sweep, payload masking before storage, controlled external dispatch, signed audit checkpoints in a separate database.
 
 ## Next
 
@@ -12,4 +16,3 @@ Segment compaction (archive and link), lazy invalidation, decision lineage, offl
 2. RAG over run history, with a declared call budget.
 3. Frame protocol for untrusted workers.
 4. Hill climb on forks with a pinned evaluator.
-5. Evidence for launch: 7 nights of the kill matrix with zero failures, an independent review and the launch approval of the user.

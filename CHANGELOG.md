@@ -2,6 +2,44 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## 0.4.0 (unreleased)
+
+This version breaks the API of 0.3.0. Read "Upgrade from 0.3.0" first.
+
+### Upgrade from 0.3.0
+
+1. Pass `tenant` to each `RunStore.claim` call. A custom store must select only runs of that tenant.
+2. Pass `tenant` or `global_maintenance=True` to `RunStore.sweep` and `agencovery.engine.sweep.sweep`. A call with neither raises `TENANT_SCOPE_REQUIRED`.
+3. Return `definitive: True` in the `NOT_FOUND` result of a reconciler only when the provider proves that the effect did not occur. Without it, the run goes to `NEEDS_REVIEW`.
+4. Inspect or purge old model cache entries. An entry of 0.3.0 can hold text that the new policy masks.
+
+### Changed
+
+- `RunStore.claim` requires `tenant`. The store selects and claims the run of that tenant in one operation.
+- `recover` claims only a run of the `tenant` argument. In 0.3.0 it could claim a run of a different tenant. A store that returns a different tenant causes `TENANT_MISMATCH`.
+- `sweep` deletes blobs only with `global_maintenance=True`, no tenant and `complete=True`.
+- `EffectRunner` and `ModelCache` apply a `PayloadPolicy` to requests and results before storage. `EffectRunner` returns the masked result, not the raw result.
+- `UnknownPolicy.require_definitive_not_found` is `True` by default. A `NOT_FOUND` probe with no definitive proof is inconclusive.
+- The engine checks the lease, the generation and the cancel signal immediately before an external dispatch.
+- A repeated `EXTERNAL_UNSAFE` or `A2A_CALL` effect returns its recorded result. A changed request with the same key raises `OPERATION_CONFLICT`.
+- `ClaimRequest` has a `tenant` field.
+
+### Added
+
+- `EffectRunner.run_external` sends an external operation with a stable operation ID, a deadline and a cancel signal. See `docs/dispatch.md`.
+- `agencovery.engine.payload_policy.PayloadPolicy` masks payloads and keeps the identity digest separate from the stored body.
+- `agencovery.engine.sqlite_anchor.SqliteAnchorSink` and `AnchorCoordinator` write signed checkpoints to a separate audit database. See `docs/audit-anchoring.md`.
+- `agencovery.engine.outcome_view.assess_effect` returns a `RecoveryAssessment` without raw requests. See `docs/outcomes.md`.
+- `LeaseKeeper` has `cancel`, `is_cancelled`, `wait_cancel`, `remaining_seconds` and a `deadline_monotonic` argument.
+- `agencovery.model` exports the recovery contract types and new error codes.
+- Tests cover the crash boundaries, competing claims and the lease cancel paths.
+
+### Fixed
+
+- `agencovery.__version__` and the store descriptors reported `0.3.0rc8` in release 0.3.0. They now report the package version.
+- A receipt that commits before the connection fails is loaded again. The effect does not repeat.
+- The PostgreSQL store adds the tenant to the run update condition.
+
 ## 0.3.0 (2026-12-16)
 
 ### Added
