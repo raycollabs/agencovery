@@ -46,6 +46,19 @@ Status: VERIFIED on 2026-12-14 against source URLs and read by the user.
 3. The architecture page says the log (Bifrost) commits when a quorum acknowledges the append. Partition state is cached in embedded RocksDB. A new attempt carries the journal so far. Events from an older epoch are rejected. A step that has reached quorum is not re-executed. Source: https://docs.restate.dev/references/architecture
 4. The overview page lists AWS S3 and MinIO as snapshot stores. It says Google Cloud Storage and Azure Blob Storage are coming soon. The architecture page describes S3 snapshots as part of the current recovery path. The Gemini session found both statements on 2026-12-06: the overview page shows the two coming-soon stores, and the architecture page says state is snapshotted to S3. This page does not pick one of those two statements.
 
+## LangGraph, Pydantic AI and Absurd facts
+
+Status: checked on 2026-12-26 by an automated session against the source URLs. The user has not read this section.
+
+1. LangGraph saves a checkpoint at each super-step. It also saves the output of each node that finishes. With `durability="sync"`, it writes each checkpoint before the next step starts. Source: https://docs.langchain.com/oss/python/langgraph/checkpointers
+2. In our replay, a LangGraph node that crashed after its write ran again on resume. A stable idempotency key prevented the second write. Source: `docs/modules/tau-replay.md`
+3. A user reports that two workers can write to one LangGraph thread, and that the older worker gets no error. This is a report from a user. We did not repeat it. Source: https://forum.langchain.com/t/a-checkpointer-that-accepts-two-concurrent-writers-still-scores-conformance-level-full/4460
+4. Pydantic AI runs agents on DBOS and on other engines. Its page says that a crash in the middle of a step runs the step again, so the tool must pass an idempotency key. Source: https://pydantic.dev/docs/ai/capabilities/durable_execution/dbos/
+5. Absurd is a durable execution system in PostgreSQL with an Apache-2.0 licence. A task retries from its last completed step. Source: https://lucumr.pocoo.org/2026/4/4/absurd-in-production/
+6. DBOS makes OpenTelemetry spans for each workflow and step. Agencovery returns span dictionaries, and the caller sends them. Source: https://docs.dbos.dev/python/tutorials/logging-and-tracing
+
+What Agencovery adds to these tools is the intent before the call, the fence for an old worker, and the stop for review when the result is unknown. What it does not have: a hosted service, a scheduler, a workflow language and a large user group.
+
 ## When the plan points elsewhere
 
 These lines are advice from the v0.1 plan, section 8.4. They are not measurements.

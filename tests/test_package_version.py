@@ -10,7 +10,7 @@ from agencovery.store.sqlite import store as sqlite
 
 class PackageVersion(TestCase):
     def test_runtime(self) -> None:
-        # Sample: Read 0.4.0 from the project. Check the runtime and three bundled adapters.
+        # Sample: Read 0.5.0 from the project. Check the runtime and three bundled adapters.
         with (Path(__file__).parents[1] / "pyproject.toml").open("rb") as stream:
             declared = tomllib.load(stream)["project"]["version"]
         self.assertEqual(__version__, declared)

@@ -1,6 +1,6 @@
 # Roadmap
 
-Status: for release 0.4.0. No dates.
+Status: for release 0.5.0. No dates.
 
 ## Done in phase 3 core
 
@@ -9,6 +9,10 @@ Segment compaction (archive and link), lazy invalidation, decision lineage, offl
 ## Done in 0.4.0
 
 Tenant scope on each claim and sweep, payload masking before storage, controlled external dispatch, signed audit checkpoints in a separate database.
+
+## Done in 0.5.0
+
+Coroutine tools, decimal numbers, a demo in the wheel, a crash replay of recorded agent runs.
 
 ## Next
 

@@ -2,6 +2,21 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## 0.5.0 (unreleased)
+
+### Added
+
+- `agencovery.adapters.async_effect` wraps a coroutine tool. Steps can run at the same time with `asyncio.gather`. A cancel waits for the tool to stop. A cancelled unsafe call stays open for review.
+- `agencovery demo` works after `pip install agencovery`. The demo code is in `agencovery.demo`.
+- `bench/tau_replay.py` replays 1980 recorded tau-bench agent runs with a crash after each write. See `docs/modules/tau-replay.md`.
+- `SECURITY.md` and `CONTRIBUTING.md`.
+- `docs/comparison.md` has facts for LangGraph, Pydantic AI with DBOS, and Absurd.
+
+### Changed
+
+- `Session` records decimal numbers in requests, results and checkpoint states. The log holds `{"$float": "23.45"}`. The caller gets `23.45`. Before this version, a decimal number raised FLOAT_IN_HASHED_BODY, also after a call was sent. NaN, infinity and a dict with the key `$float` raise BAD_ARGUMENT.
+- A direct call of `EffectRunner` still refuses decimal numbers.
+
 ## 0.4.0 (2026-12-25)
 
 This version breaks the API of 0.3.0. Read "Upgrade from 0.3.0" first.
