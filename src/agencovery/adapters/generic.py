@@ -7,6 +7,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, ParamSpec
 
+from agencovery.adapters.numbers import decode_floats, encode_floats
 from agencovery.engine.checkpoint import Checkpointer, CheckpointPolicy
 from agencovery.engine.effects import EffectResult
 from agencovery.engine.recovery import RecoveryResult, recover
@@ -133,13 +134,13 @@ class Session:
     def _clean_result(self, result: dict[str, Any], late: list[AgencoveryError]) -> dict[str, Any]:
         # Sample: Refuse mode sees a token in the result. Store the redacted result. Raise after.
         try:
-            clean, _ = self.redactor.redact(result)
+            clean, _ = self.redactor.redact(encode_floats(result))
         except AgencoveryError as error:
             fallback = getattr(self.redactor, "redacting", None)
             if error.code != ErrorCode.SECRET_FINDING or not callable(fallback):
                 raise
             late.append(error)
-            clean, _ = fallback().redact(result)
+            clean, _ = fallback().redact(encode_floats(result))
         return dict(clean)
 
     def restored_state(self) -> dict[str, Any] | None:
@@ -147,7 +148,7 @@ class Session:
         raw = self.result.state_payload
         if raw is None:
             return None
-        found = json.loads(raw)
+        found = decode_floats(json.loads(raw))
         return found if isinstance(found, dict) else None
 
     def effect(
@@ -173,7 +174,7 @@ class Session:
                 # Sample: Call book("lot-1", api_key="sk-live-X"). The log holds "[REDACTED]" only.
                 self._check_redactor()
                 request, _ = self.redactor.redact(
-                    _plain({"args": list(args), "kwargs": dict(kwargs)})
+                    encode_floats(_plain({"args": list(args), "kwargs": dict(kwargs)}))
                 )
                 late: list[AgencoveryError] = []
 
@@ -199,7 +200,7 @@ class Session:
                     labels = {"labels": late[0].detail}
                     self._note_once(lease, "adapter.secret_finding", labels, once=False)
                     raise late[0]
-                return recorded.result or {}
+                return dict(decode_floats(recorded.result or {}))
 
             return wrapper
 
@@ -207,7 +208,7 @@ class Session:
 
     def checkpoint(self, state: dict[str, Any]) -> CheckpointRecord:
         # Sample: Checkpoint {"turn": 2} after lot-1. Get record C1. Later keys use segment C1.
-        clean, _ = self.redactor.redact(_plain(state))
+        clean, _ = self.redactor.redact(encode_floats(_plain(state)))
         return self.checkpointer.take(clean)
 
     def checkpoint_if_due(self, state: dict[str, Any]) -> CheckpointRecord | None:
