@@ -1,6 +1,6 @@
 # Threat model
 
-This page states the trust boundary for `v0.4.0`. The design rules come from the v0.1 plan, sections 1.3, 2.4.3, 2.9, 2.10, 2.11 and 7, and from the phase 2 and 3 module contracts. Review finding m-28 asks for the chain limit below.
+This page states the trust boundary for `v0.5.0`. The design rules come from the v0.1 plan, sections 1.3, 2.4.3, 2.9, 2.10, 2.11 and 7, and from the phase 2 and 3 module contracts. Review finding m-28 asks for the chain limit below.
 
 ## Assets
 
