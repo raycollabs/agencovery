@@ -15,6 +15,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -220,6 +221,7 @@ def run_case(case: Case, root: Path, host: Any) -> dict[str, Any]:
     resumed_at = 0.0
     errors: list[str] = []
     exits: list[int | None] = []
+    waited = False
     workspace = final = folder / "ws-W1"
     if case.kind == "zombie":
         errors, killed_at, resumed_at = run_zombie(base, folder, clock, stages)
@@ -254,8 +256,14 @@ def run_case(case: Case, root: Path, host: Any) -> dict[str, Any]:
             errors.append(f"{name}: exit {process.exitcode} {error_tail(folder, name)}")
         if (folder / f"{name}.resumed").exists() and killed_at:
             resumed_at = json.loads((folder / f"{name}.resumed").read_text())["at"]
+        if killed_at and not waited and lease_is_live(folder, name, store, run_id, clock):
+            # Sample: W2 is idle because W1 sent a late heartbeat. End the lease. Start W3 once.
+            waited = True
+            clock.advance(LEASE + 1)
+            stages.append(stage)
+            continue
         break
-    for index in range(len(stages_for(case))):
+    for index in range(max(len(stages), len(stages_for(case)))):
         if (folder / f"W{index + 1}.resumed").exists():
             final = folder / f"ws-W{index + 1}"
     run = store.get_run(run_id, tenant=TENANT)
@@ -366,6 +374,18 @@ def last_deadline(run: Any, store: Any, run_id: str, folder: Path) -> str | None
         if e.kind == EventKind.LEASE_EXPIRED and "lease_until" in e.body
     ]
     return expired[-1] if expired else None
+
+
+def lease_is_live(folder: Path, name: str, store: Any, run_id: str, clock: FileClock) -> bool:
+    # Sample: W2 is idle at 10:00:31. The lease of W1 ends at 10:01:01. Get True.
+    # Sample: W2 is idle at 10:00:31. The lease of W1 ended at 10:00:30. Get False.
+    path = folder / f"{name}.done"
+    if not path.exists() or json.loads(path.read_text())["result"] != "idle":
+        return False
+    run = store.get_run(run_id, tenant=TENANT)
+    if run.state.value != "RUNNING" or run.lease_until is None:
+        return False
+    return bool(datetime.fromisoformat(run.lease_until) > clock())
 
 
 def wait_started(folder: Path, name: str, process: Any) -> None:

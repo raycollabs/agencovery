@@ -24,6 +24,7 @@ All dates are in 2026. The project is pre-alpha. The API can change in any relea
 
 - Two threads of one worker that called the same unsafe step at the same time could send two times. This applies to 0.4.0 with SQLite. Now one call is sent.
 - A checkpoint in one thread could change the key of a step that started in another thread. A later call of the step could then send again.
+- The kill test harness reported a false failure when a last heartbeat crossed a jump of the test clock. The library did not change.
 
 ## 0.4.0 (2026-12-25)
 

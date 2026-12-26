@@ -29,7 +29,7 @@ from helpers import wait_at_point, wait_for_marker
 
 from agencovery.store.sqlite import SqliteStore
 from agencovery.testing.clock import FileClock
-from agencovery.testing.remote import StoreHost
+from agencovery.testing.remote import StoreHost, connect
 
 QUICK_SEEDS = 50
 STORES = ("memory", "sqlite")
@@ -407,3 +407,34 @@ class TestPostgresKillWait:
             store.close()
             with psycopg.connect(dsn, autocommit=True) as admin:
                 admin.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
+
+    def test_late_heartbeat_of_a_killed_worker_delays_the_recovery(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Sample: Kill W1. Its last heartbeat crosses a clock jump of 31 s. W2 is idle.
+        # Sample: The lease ends. W3 recovers the run. The run ends SUCCEEDED with 2 bookings.
+        advance = FileClock.advance
+        late: list[int] = []
+        runs: list[str] = []
+        with StoreHost() as host:
+            store = connect(host.address, "memory-19", host.authkey)
+
+            def open_store(store_id: str, clock_path: str) -> Any:
+                store.open_remote(clock_path)
+                create = store.create_run
+                store.create_run = lambda **kw: runs.append(create(**kw)) or runs[0]
+                return store
+
+            def heartbeat_then_advance(clock: FileClock, seconds: int) -> None:
+                if not late:
+                    late.append(1)
+                    held = store.get_run(runs[0], tenant="T-ACME").generation
+                    store.heartbeat(runs[0], held, tenant="T-ACME", lease_seconds=seconds + 30)
+                advance(clock, seconds)
+
+            monkeypatch.setattr(FileClock, "advance", heartbeat_then_advance)
+            shared = SimpleNamespace(address=host.address, authkey=host.authkey, open=open_store)
+            row = run_case(Case(19, "memory", "AFTER_RECEIPT", 2, "idem"), tmp_path, shared)
+        assert late == [1]
+        assert row["failures"] == []
+        assert (row["end_state"], row["broker_count"]) == ("SUCCEEDED", 2)
