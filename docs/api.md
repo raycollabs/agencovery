@@ -20,7 +20,7 @@ The six ports.
 
 Generic adapter.
 
-`Session`, `open_session`
+`Session`, `async_effect`, `open_session`
 
 ## `agencovery.redact`
 

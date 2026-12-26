@@ -7,7 +7,7 @@ Status: phase 1. The adapter wraps the engine for a sequential agent. It adds no
 1. `open_session(store, tenant=..., worker=..., code_revisions=[...])` calls `engine.recovery.recover`. It returns a `Session`, or None when no run fits.
 2. A run that waits for review, or that the recovery ended, gives None. The lease of that run stops.
 3. `Session.effect(safety_class, step=None, reserve_micro_usd=0)` is a decorator. The decorated function runs only through `EffectRunner.run_effect`.
-4. The request of an effect is `{"args": [...], "kwargs": {...}}`. It must be JSON with no float. A float gives FLOAT_IN_HASHED_BODY.
+4. The request of an effect is `{"args": [...], "kwargs": {...}}`. It must be JSON. The log holds a decimal number as `{"$float": "23.45"}`. The function and the caller get the number 23.45. NaN, infinity and a dict with the key `$float` give BAD_ARGUMENT.
 5. A function with a parameter named `effect_key` receives the effect key. Use it as the idempotency key of the external target.
 6. A function returns a dict or an `EffectResult`. Any other value gives BAD_ARGUMENT and an ERROR receipt.
 7. A decorated function returns the result dict. A repeat of the same step returns the stored dict and calls nothing.
@@ -29,6 +29,23 @@ Status: phase 1. The adapter wraps the engine for a sequential agent. It adds no
 20. A refused resume appends one note `adapter.redactor_mismatch` before the error. A refuse-mode finding in a result appends one note `adapter.secret_finding` with the labels and no value.
 21. A custom redactor needs a `fingerprint()` method. Without it, the adapter uses the class name. Two settings of one class then give one fingerprint.
 22. A run made by an earlier branch build has no redactor note. The adapter accepts it. This case is not supported before the first release.
+
+## Coroutine tools
+
+`async_effect(session, safety_class, step=...)` wraps a coroutine function. It gives the same record as `Session.effect`.
+
+```python
+@async_effect(session, EffectClass.EXTERNAL_IDEMPOTENT, step="lot-1")
+async def book(lot: str, effect_key: str) -> dict:
+    return await broker.book(lot, idempotency_key=effect_key)
+```
+
+1. Each call needs a step name. Use `step=` or `_step=`. Calls that run at the same time have no safe order.
+2. The tool runs in the event loop of the caller. The store calls run in one more thread for each call, so they do not block the loop.
+3. A cancel of the caller goes to the tool. The caller gets `CancelledError` after the tool stops.
+4. A cancel before the tool starts sends nothing, and a retry is allowed. A cancel after the tool starts has an unknown result. An unsafe intent stays open.
+5. A tool that ignores a cancel holds the caller until the tool ends.
+6. `open_session`, `checkpoint` and `end` are normal functions. They block the loop for a short time. Take a checkpoint only when no effect runs.
 
 ## Tests
 
