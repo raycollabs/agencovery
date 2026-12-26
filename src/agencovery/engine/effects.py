@@ -7,6 +7,7 @@ from typing import Any
 from agencovery.engine.admission import AdmissionHook, EffectRequest, admit_effect
 from agencovery.engine.dispatch import ControlledDispatcher, ReadOnlyCancelSignal
 from agencovery.engine.fold import SUPERSEDED_NOTE, FoldView, MemoEntry, fold
+from agencovery.engine.guard import StepGuard
 from agencovery.engine.lease import LeaseKeeper
 from agencovery.engine.payload_policy import PayloadPolicy
 from agencovery.model import (
@@ -65,6 +66,7 @@ class EffectRunner:
         self.segment_start = self.view.segment_start_seq
         self.supersede: dict[str, int] = dict(self.view.supersede_generation)
         self._ordinal = 0
+        self.guard = StepGuard()
 
     def start_segment(self, checkpoint_seq: int) -> None:
         # Sample: Checkpoint at seq 12. The next key uses segment 12 and ordinal n:0.
@@ -151,7 +153,7 @@ class EffectRunner:
         base = FoldView(self.lease.run_id, last_seq=max(self.segment_start - 1, 0))
         if events:
             folded = fold(self.lease.run_id, events, base)
-            self.memo = folded.memo
+            self.memo.update(folded.memo)
             self.supersede.update(folded.supersede_generation)
 
     def _diverge(self, key: str) -> None:
@@ -199,6 +201,21 @@ class EffectRunner:
         self.lease.check()
         request_digest, stored_request = self._safe_request(request, safety_class)
         name = self.step_name(step)
+        # Sample: Pay in two threads with step "pay". One sends. One gets OPERATION_CONFLICT.
+        with self.guard.step(f"step:{name}"):
+            return self._recorded(
+                name, safety_class, stored_request, request_digest, call, reserve_micro_usd
+            )
+
+    def _recorded(
+        self,
+        name: str,
+        safety_class: EffectClass,
+        stored_request: dict[str, Any],
+        request_digest: str,
+        call: Callable[[str], EffectResult],
+        reserve_micro_usd: int,
+    ) -> Recorded:
         key = self.key_for(name)
         entry = self.memo.get(key)
         if entry is not None and entry.request_digest == request_digest:
@@ -261,7 +278,8 @@ class EffectRunner:
             result = ControlledDispatcher(gateway).dispatch(ctx, request, signal)
             return EffectResult(dict(result))
 
-        return self._live(key, cls, stored, identity, None, 0, controlled=invoke)
+        with self.guard.step(f"operation:{operation_id}"):
+            return self._live(key, cls, stored, identity, None, 0, controlled=invoke)
 
     def _live(
         self,

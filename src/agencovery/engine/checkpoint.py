@@ -80,6 +80,11 @@ class Checkpointer:
     def take(self, state: dict[str, Any]) -> CheckpointRecord:
         # Sample: Checkpoint {"turn": 3} with an open intent for lot 2. Raise OPEN_INTENT. No blob.
         # Sample: Checkpoint {"turn": 3} two times with no event between. One record.
+        # Sample: Step "pay" runs in another thread. Raise OPEN_INTENT. The segment stays.
+        with self.runner.guard.pause():
+            return self._take(state)
+
+    def _take(self, state: dict[str, Any]) -> CheckpointRecord:
         lease, store = self.runner.lease, self.runner.store
         lease.check()
         records = lease.call(store.read_effects, lease.run_id, tenant=lease.tenant)
