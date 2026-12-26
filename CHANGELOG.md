@@ -2,7 +2,7 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-12-25)
 
 This version breaks the API of 0.3.0. Read "Upgrade from 0.3.0" first.
 
