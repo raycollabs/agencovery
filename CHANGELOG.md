@@ -8,14 +8,22 @@ All dates are in 2026. The project is pre-alpha. The API can change in any relea
 
 - `agencovery.adapters.async_effect` wraps a coroutine tool. Steps can run at the same time with `asyncio.gather`. A cancel waits for the tool to stop. A cancelled unsafe call stays open for review.
 - `agencovery demo` works after `pip install agencovery`. The demo code is in `agencovery.demo`.
-- `bench/tau_replay.py` replays 1980 recorded tau-bench agent runs with a crash after each write. See `docs/modules/tau-replay.md`.
+- `bench/tau_replay.py` reads 1980 recorded tau-bench agent runs and simulates a crash after each write. See `docs/modules/tau-replay.md`.
 - `SECURITY.md` and `CONTRIBUTING.md`.
 - `docs/comparison.md` has facts for LangGraph, Pydantic AI with DBOS, and Absurd.
 
 ### Changed
 
 - `Session` records decimal numbers in requests, results and checkpoint states. The log holds `{"$float": "23.45"}`. The caller gets `23.45`. Before this version, a decimal number raised FLOAT_IN_HASHED_BODY, also after a call was sent. NaN, infinity and a dict with the key `$float` raise BAD_ARGUMENT.
+- Deep Agents tools accept decimal numbers in arguments. `run_graph` accepts them in the state.
+- A second call of a step that runs now raises OPERATION_CONFLICT. This includes read steps. Give each parallel call its own step name.
+- A checkpoint raises OPEN_INTENT while a step runs in another thread. A step that starts during a checkpoint waits for its end.
 - A direct call of `EffectRunner` still refuses decimal numbers.
+
+### Fixed
+
+- Two threads of one worker that called the same unsafe step at the same time could send two times. This applies to 0.4.0 with SQLite. Now one call is sent.
+- A checkpoint in one thread could change the key of a step that started in another thread. A later call of the step could then send again.
 
 ## 0.4.0 (2026-12-25)
 

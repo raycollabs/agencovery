@@ -39,10 +39,11 @@ class TestTauReplay:
     def test_crash_modes(self, crash_at: int) -> None:
         # Sample: Crash after the cancel. LangGraph with no keys cancels twice. Others do it once.
         calls = calls_of(chat())
+        later = 2 - crash_at
         assert {mode: run_case(mode, calls, crash_at) for mode in MODES} == {
-            "langgraph, target without keys": ("finished", 1, 0),
-            "langgraph, target with keys": ("finished", 0, 0),
-            "agencovery, target without keys or lookup": ("review", 0, 0),
-            "agencovery, target with lookup": ("finished", 0, 0),
-            "agencovery, target with keys": ("finished", 0, 0),
+            "langgraph, target without keys": ("finished", 1, 1, 0),
+            "langgraph, target with keys": ("finished", 0, 1, 0),
+            "agencovery, target without keys or lookup": ("review", 0, 0, later),
+            "agencovery, target with lookup": ("finished", 0, 0, 0),
+            "agencovery, target with keys": ("finished", 0, 1, 0),
         }

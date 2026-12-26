@@ -3,42 +3,47 @@
   "licence": "MIT",
   "chats": 1980,
   "langgraph": "1.2.25",
-  "seconds": 53,
+  "seconds": 56,
   "modes": {
     "langgraph, target without keys": {
       "cases": 2405,
-      "extra": 2405,
+      "extra_rows": 2405,
       "finished": 2405,
-      "missing": 0,
-      "review": 0
+      "repeat_calls": 2405,
+      "review": 0,
+      "writes_not_run": 0
     },
     "langgraph, target with keys": {
       "cases": 2405,
-      "extra": 0,
+      "extra_rows": 0,
       "finished": 2405,
-      "missing": 0,
-      "review": 0
+      "repeat_calls": 2405,
+      "review": 0,
+      "writes_not_run": 0
     },
     "agencovery, target without keys or lookup": {
       "cases": 2405,
-      "extra": 0,
+      "extra_rows": 0,
       "finished": 0,
-      "missing": 0,
-      "review": 2405
+      "repeat_calls": 0,
+      "review": 2405,
+      "writes_not_run": 1315
     },
     "agencovery, target with lookup": {
       "cases": 2405,
-      "extra": 0,
+      "extra_rows": 0,
       "finished": 2405,
-      "missing": 0,
-      "review": 0
+      "repeat_calls": 0,
+      "review": 0,
+      "writes_not_run": 0
     },
     "agencovery, target with keys": {
       "cases": 2405,
-      "extra": 0,
+      "extra_rows": 0,
       "finished": 2405,
-      "missing": 0,
-      "review": 0
+      "repeat_calls": 2405,
+      "review": 0,
+      "writes_not_run": 0
     }
   }
 }

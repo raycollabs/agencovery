@@ -9,7 +9,7 @@ Status: phase 2. The adapter wraps a LangGraph graph. The code does not import L
 3. `run_graph(session, graph, state)` streams the graph. It takes a checkpoint through the checkpoint policy after each value except the first. The graph state is the checkpoint payload.
 4. A session with a restored state starts the graph from that state. The state decides where work continues. A step that has a receipt returns the stored result and calls no tool.
 5. The first value of the stream is the input state. The adapter takes no checkpoint there. A checkpoint opens a new segment and changes the effect keys. A checkpoint before a repeat would book the same lot a second time.
-6. The state must be JSON with no float. The redactor cleans the state before each checkpoint.
+6. The state must be JSON. A decimal number is permitted. The redactor cleans the state before each checkpoint.
 7. A node must derive its step from the state (for example the lot name), never from a counter in memory.
 
 ## Tests

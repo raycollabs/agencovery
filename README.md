@@ -29,7 +29,7 @@ The first worker stops after the demo broker books the first lot but before the 
 
 ## Results on real agent runs
 
-We replayed the tool calls of 1,980 recorded customer service agent runs and crashed the worker after each accepted write: 2,405 crashes. Agencovery sent **zero duplicate writes**. When the target has no key and no lookup, the run stops for review. Read the [method and limits](docs/modules/tau-replay.md).
+We used 1,980 recorded customer service agent runs. In the 1,502 runs with an accepted write, we simulated a crash after each write: 2,405 crashes. With Agencovery, the target stored **zero duplicate writes**. When the target has no key and no lookup, the run stops for review. When the target obeys keys, LangGraph with a stable key gives the same result. Read the [method and limits](docs/modules/tau-replay.md).
 
 ## How an agent platform resumed a DeepSeek session
 

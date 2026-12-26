@@ -54,10 +54,12 @@ Status: checked on 2026-12-26 by an automated session against the source URLs. T
 2. In our replay, a LangGraph node that crashed after its write ran again on resume. A stable idempotency key prevented the second write. Source: `docs/modules/tau-replay.md`
 3. A user reports that two workers can write to one LangGraph thread, and that the older worker gets no error. This is a report from a user. We did not repeat it. Source: https://forum.langchain.com/t/a-checkpointer-that-accepts-two-concurrent-writers-still-scores-conformance-level-full/4460
 4. Pydantic AI runs agents on DBOS and on other engines. Its page says that a crash in the middle of a step runs the step again, so the tool must pass an idempotency key. Source: https://pydantic.dev/docs/ai/capabilities/durable_execution/dbos/
-5. Absurd is a durable execution system in PostgreSQL with an Apache-2.0 licence. A task retries from its last completed step. Source: https://lucumr.pocoo.org/2026/4/4/absurd-in-production/
+5. Absurd is a durable execution system in PostgreSQL with an Apache-2.0 licence. It has leases for tasks. A task retries from its last completed step. Source: https://lucumr.pocoo.org/2026/4/4/absurd-in-production/
 6. DBOS makes OpenTelemetry spans for each workflow and step. Agencovery returns span dictionaries, and the caller sends them. Source: https://docs.dbos.dev/python/tutorials/logging-and-tracing
 
-What Agencovery adds to these tools is the intent before the call, the fence for an old worker, and the stop for review when the result is unknown. What it does not have: a hosted service, a scheduler, a workflow language and a large user group.
+7. Pydantic AI Harness has `StepPersistence`. It keeps a ledger of tool effects that shows which calls possibly had an effect. This is near to the intent and receipt of Agencovery. We did not run it. Source: https://pydantic.dev/docs/ai/harness/step-persistence/
+
+Agencovery has an intent before the call, a fence for an old worker, and a stop for review when the result is unknown. These ideas are not unique to it. What it does not have: a hosted service, a scheduler, a workflow language and a large user group.
 
 ## When the plan points elsewhere
 

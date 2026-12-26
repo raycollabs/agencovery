@@ -45,7 +45,9 @@ async def book(lot: str, effect_key: str) -> dict:
 3. A cancel of the caller goes to the tool. The caller gets `CancelledError` after the tool stops.
 4. A cancel before the tool starts sends nothing, and a retry is allowed. A cancel after the tool starts has an unknown result. An unsafe intent stays open.
 5. A tool that ignores a cancel holds the caller until the tool ends.
-6. `open_session`, `checkpoint` and `end` are normal functions. They block the loop for a short time. Take a checkpoint only when no effect runs.
+6. `open_session`, `checkpoint` and `end` are normal functions. They block the loop for a short time. A checkpoint raises OPEN_INTENT while an effect runs.
+7. Two calls with one step name at the same time: one runs, the other raises OPERATION_CONFLICT.
+8. If the loop closes before the tool ends, the thread ends and the intent stays open.
 
 ## Tests
 
@@ -90,3 +92,43 @@ Sample walkthroughs.
 16. `test_checkpoint_state_is_redacted`. Checkpoint a state with a raw key. No stored payload holds the key.
 17. `test_redactor_mismatch_leaves_a_note_for_the_operator`. W2 has another known value and fails two times. The log holds one `adapter.redactor_mismatch` note.
 18. `test_secret_result_in_refuse_mode_leaves_a_finding_note`. A tool returns a token in refuse mode. The call raises. The log holds a finding note with the labels and no token.
+
+## Tests for coroutine tools, decimal numbers and parallel steps
+
+| Class | Function | Goal |
+|---|---|---|
+| TestAsyncEffect | `test_result_is_recorded_and_reused` | Result is recorded and reused. |
+| TestAsyncEffect | `test_gather_runs_steps_at_the_same_time` | Gather runs steps at the same time. |
+| TestAsyncEffect | `test_cancel_leaves_an_unsafe_intent_open` | Cancel leaves an unsafe intent open. |
+| TestAsyncEffect | `test_cancel_before_the_send_calls_nothing` | Cancel before the send calls nothing. |
+| TestAsyncEffect | `test_tool_error_reaches_the_caller` | Tool error reaches the caller. |
+| TestAsyncEffect | `test_step_and_coroutine_are_required` | Step and coroutine are required. |
+| TestAsyncEffect | `test_context_variables_reach_the_tool` | Context variables reach the tool. |
+| TestAsyncEffect | `test_same_step_at_the_same_time_sends_once` | Same step at the same time sends once. |
+| TestAsyncEffect | `test_closed_loop_ends_the_thread` | Closed loop ends the thread. |
+| TestNumbers | `test_round_trip_keeps_each_number` | Round trip keeps each number. |
+| TestNumbers | `test_unsafe_values_are_refused` | Unsafe values are refused. |
+| TestNumbers | `test_unsafe_call_with_a_price_is_recorded_once` | Unsafe call with a price is recorded once. |
+| TestNumbers | `test_checkpoint_state_keeps_a_price` | Checkpoint state keeps a price. |
+| TestNumbers | `test_redacted_digits_come_back_as_text` | Redacted digits come back as text. |
+| TestStepGuard | `test_two_threads_send_one_payment` | Two threads send one payment. |
+| TestStepGuard | `test_checkpoint_is_refused_while_a_step_runs` | Checkpoint is refused while a step runs. |
+| TestStepGuard | `test_step_waits_for_a_checkpoint` | Step waits for a checkpoint. |
+
+1. `test_result_is_recorded_and_reused`. Await book("lot-1") twice. The broker gets 1 call with a 64 character key.
+2. `test_gather_runs_steps_at_the_same_time`. Start 40 lots. Each waits for the other 39. All 40 finish.
+3. `test_cancel_leaves_an_unsafe_intent_open`. Send lot-1 and cancel. The cleanup ends first. The intent is open. No resend.
+4. `test_cancel_before_the_send_calls_nothing`. Cancel at the first await. The broker gets 0 calls. A repeat books lot-1 once.
+5. `test_tool_error_reaches_the_caller`. The broker raises ValueError. The caller gets ValueError. The receipt is ERROR.
+6. `test_step_and_coroutine_are_required`. Give no step. Get BAD_ARGUMENT and no intent. Decorate a plain function. Same.
+7. `test_context_variables_reach_the_tool`. Set trader U-ANA. The coroutine reads U-ANA.
+8. `test_same_step_at_the_same_time_sends_once`. Gather two payments with step "pay". The bank gets 1 call. One is refused.
+9. `test_closed_loop_ends_the_thread`. Close the loop during a payment. The thread ends. The intent stays open.
+10. `test_round_trip_keeps_each_number`. Encode 23.45, 1.0, -0.0 and 1e-07. Decode. Get the same types and text.
+11. `test_unsafe_values_are_refused`. Encode NaN. Get BAD_ARGUMENT. Encode a dict with "$float". Get it too.
+12. `test_unsafe_call_with_a_price_is_recorded_once`. Refund 54.04. The result holds 54.04. A repeat returns it and sends no call.
+13. `test_checkpoint_state_keeps_a_price`. Checkpoint a total of 99.9. Release the run. W2 restores a total of 99.9.
+14. `test_redacted_digits_come_back_as_text`. The known value is 778899. A tool returns 778899.5. Get "[REDACTED].5" two times.
+15. `test_two_threads_send_one_payment`. Two threads pay 54.04 with step "pay". The bank gets 1 call. One thread fails.
+16. `test_checkpoint_is_refused_while_a_step_runs`. Pay runs. Checkpoint raises OPEN_INTENT. Pay ends. Pay again. The bank has 1 call.
+17. `test_step_waits_for_a_checkpoint`. A checkpoint runs. Another thread starts "pay". It enters after the checkpoint.

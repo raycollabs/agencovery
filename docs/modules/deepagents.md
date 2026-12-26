@@ -6,7 +6,7 @@ Status: phase 2. The adapter wraps a Deep Agents agent. The agent is a compiled 
 
 1. `effect_tool(session, safety_class, fn, counter=...)` wraps a tool function. The call runs through `Session.effect`. The tool keeps its name, its docstring and its arguments for the model.
 2. A tool parameter named `effect_key` is hidden from the model. The adapter passes the effect key at the call.
-3. The step of a call is the tool name, 16 hex characters of the digest of the arguments, and a count. The count is the number of equal calls in the current segment. A float in the arguments gives FLOAT_IN_HASHED_BODY.
+3. The step of a call is the tool name, 16 hex characters of the digest of the arguments, and a count. The count is the number of equal calls in the current segment. A decimal number in the arguments is permitted.
 4. The step does not use the tool call id of the model. After a restore, the model can ask again with a new call id. The same arguments give the same step. The recorded result returns and no tool runs a second time.
 5. `StepCounter.reset()` runs after each checkpoint. A checkpoint opens a new segment. The count starts at 0 in the new segment.
 6. `run_agent(session, agent, state, counter=...)` streams the agent. It takes no checkpoint at the first value. It takes a checkpoint through the policy after each later value.

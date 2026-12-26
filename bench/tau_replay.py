@@ -3,7 +3,6 @@ import hashlib
 import json
 import sys
 import time
-import urllib.request
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -16,9 +15,6 @@ from agencovery.model import EffectClass, ProbeResult, ProbeStatus, RunState, di
 from agencovery.store.memory import MemoryStore
 
 COMMIT = "59a200c6d575d595120f1cb70fea53cef0632f6b"
-BASE = (
-    f"https://raw.githubusercontent.com/sierra-research/tau-bench/{COMMIT}/historical_trajectories"
-)
 FILES = {
     "gpt-4o-airline.json": "e9e6c0297660c537f83d4fd9c476ce7a9a86ecd2784874b7bfc13be598e37bfa",
     "gpt-4o-retail.json": "df01707894836168ff0ec9616b0bf08f66c7e5afcf313e5fe4f7a2f5c2ec938b",
@@ -71,9 +67,11 @@ class Target:
         self.keys = keys
         self.crash_at = crash_at
         self.rows: list[tuple[int, str]] = []
+        self.received = 0
 
     def accept(self, index: int, key: str) -> None:
         # Sample: Cancel order #W2378156 at index 7. Store one row. Crash before the answer.
+        self.received += 1
         if not (self.keys and any(found == key for _, found in self.rows)):
             self.rows.append((index, key))
         if index == self.crash_at:
@@ -188,8 +186,8 @@ def run_agencovery(calls: list[Call], target: Target, safety: EffectClass, *, pr
     return "review" if state == RunState.NEEDS_REVIEW else state.value
 
 
-def run_case(mode: str, calls: list[Call], crash_at: int) -> tuple[str, int, int]:
-    # Sample: Crash at call 7 with LangGraph and no key support. Get finished, 1 extra, 0 missing.
+def run_case(mode: str, calls: list[Call], crash_at: int) -> tuple[str, int, int, int]:
+    # Sample: Crash at call 7 with LangGraph and no key support. Get 1 extra row.
     target = Target(keys=mode.endswith("with keys"), crash_at=crash_at)
     if mode.startswith("langgraph"):
         end = run_langgraph(calls, target)
@@ -201,8 +199,8 @@ def run_case(mode: str, calls: list[Call], crash_at: int) -> tuple[str, int, int
     counts = Counter(index for index, _ in target.rows)
     expected = {i for i, call in enumerate(calls) if call.write}
     extra = sum(counts.values()) - len(counts)
-    missing = len(expected - set(counts)) if end == "finished" else 0
-    return end, extra, missing
+    not_run = len(expected - set(counts))
+    return end, extra, target.received - len(counts), not_run
 
 
 def replay(chats: list[list[dict[str, Any]]]) -> dict[str, Counter[str]]:
@@ -212,18 +210,24 @@ def replay(chats: list[list[dict[str, Any]]]) -> dict[str, Counter[str]]:
         calls = calls_of(messages)
         for crash_at in (i for i, call in enumerate(calls) if call.write):
             for mode in MODES:
-                end, extra, missing = run_case(mode, calls, crash_at)
-                totals[mode].update({"cases": 1, end: 1, "extra": extra, "missing": missing})
+                end, extra, repeated, not_run = run_case(mode, calls, crash_at)
+                totals[mode].update(
+                    {
+                        "cases": 1,
+                        end: 1,
+                        "extra_rows": extra,
+                        "repeat_calls": repeated,
+                        "writes_not_run": not_run,
+                    }
+                )
     return totals
 
 
-def fetch(folder: Path, name: str) -> list[list[dict[str, Any]]]:
-    # Sample: Download gpt-4o-airline.json one time. A wrong SHA-256 stops the run.
+def load(folder: Path, name: str) -> list[list[dict[str, Any]]]:
+    # Sample: Read gpt-4o-airline.json. Get 200 chats. A wrong SHA-256 stops the run.
     path = folder / name
     if not path.is_file():
-        folder.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(f"{BASE}/{name}", timeout=60) as answer:  # noqa: S310
-            path.write_bytes(answer.read())
+        raise SystemExit(f"missing {name}: run python tools/fetch_tau.py --out {folder}")
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != FILES[name]:
         raise SystemExit(f"wrong digest: {name}")
@@ -238,7 +242,7 @@ def main(argv: list[str]) -> int:
     top.add_argument("--parts", type=int, default=8)
     args = top.parse_args(argv)
     started = time.monotonic()
-    chats = [chat for name in FILES for chat in fetch(args.data, name)]
+    chats = [chat for name in FILES for chat in load(args.data, name)]
     totals: dict[str, Counter[str]] = {mode: Counter() for mode in MODES}
     with ProcessPoolExecutor(args.parts) as pool:
         for part in pool.map(replay, [chats[i :: args.parts] for i in range(args.parts)]):
@@ -253,10 +257,7 @@ def main(argv: list[str]) -> int:
         "langgraph": version("langgraph"),
         "seconds": round(time.monotonic() - started),
         "modes": {
-            mode: {
-                key: found.get(key, 0)
-                for key in sorted({"cases", "finished", "review", "extra", "missing", *found})
-            }
+            mode: {key: found.get(key, 0) for key in sorted({"finished", "review", *found})}
             for mode, found in totals.items()
         },
     }
