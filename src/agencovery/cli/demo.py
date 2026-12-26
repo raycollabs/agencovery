@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from agencovery.demo.broker import FakeBroker
 from agencovery.model import RunState, digest_of
 from agencovery.store.sqlite import SqliteStore
 
@@ -31,20 +32,20 @@ def provider_key_names(env: Mapping[str, str]) -> list[str]:
     )
 
 
-def repo_root() -> Path | None:
-    # Sample: The package sits in src of a checkout. Get the checkout folder. A wheel gives None.
-    root = Path(__file__).resolve().parents[3]
-    return root if (root / "examples" / "trade_booking" / "worker.py").is_file() else None
+def import_path(current: str | None) -> str:
+    # Sample: The package is in site-packages and PYTHONPATH is "lib". Get "site-packages;lib".
+    parent = str(Path(__file__).resolve().parents[2])
+    return os.pathsep.join([parent, current]) if current else parent
 
 
-def _spawn(root: Path, work: Path, worker: str, extra: list[str]) -> subprocess.Popen[bytes]:
+def _spawn(work: Path, worker: str, extra: list[str]) -> subprocess.Popen[bytes]:
     # Sample: Start worker W1 in its own process with the log in the work folder.
     env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join([str(root), str(root / "src")])
+    env["PYTHONPATH"] = import_path(env.get("PYTHONPATH"))
     command = [
         sys.executable,
         "-m",
-        "examples.trade_booking.worker",
+        "agencovery.demo.worker",
         "--root",
         str(work),
         "--worker",
@@ -54,7 +55,7 @@ def _spawn(root: Path, work: Path, worker: str, extra: list[str]) -> subprocess.
         *extra,
     ]
     with (work / f"{worker}.log").open("wb") as log:
-        return subprocess.Popen(command, cwd=root, env=env, stdout=log, stderr=log)  # noqa: S603
+        return subprocess.Popen(command, env=env, stdout=log, stderr=log)  # noqa: S603
 
 
 def _kill_after_booking(first: subprocess.Popen[bytes], marker: Path) -> bool:
@@ -84,8 +85,6 @@ def lots_booked(path: Path) -> dict[str, int]:
 
 def _report(work: Path, run_id: str, out: Out) -> bool:
     # Sample: Print each event of R-TRADE-0042 and the broker ledger. Check 2 bookings.
-    from bench.fake_broker import FakeBroker
-
     store = SqliteStore(str(work / "agc.db"))
     try:
         run = store.get_run(run_id, tenant=TENANT)
@@ -122,24 +121,20 @@ def run_demo(out: Out, base: Path | None = None) -> int:
     for name in provider_key_names(os.environ):
         out(f"error: the demo refuses to start while {name} is set. Unset it and retry.")
         return 2
-    root = repo_root()
-    if root is None:
-        out("error: the demo needs a source checkout with the examples folder")
-        return 2
     started = time.monotonic()
     # Sample: --dir names a folder that does not exist. Make it. Run the demo inside it.
     if base is not None:
         Path(base).mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="agencovery-demo-", dir=base))
     try:
-        code = _demo(out, root, work)
+        code = _demo(out, work)
     finally:
         remove_folder(work)
     out(f"Time: {time.monotonic() - started:.1f} s")
     return code
 
 
-def _demo(out: Out, root: Path, work: Path) -> int:
+def _demo(out: Out, work: Path) -> int:
     # Sample: Make the run. Start W1. Kill it after lot-1. Start W2. Print the timeline.
     store = SqliteStore(str(work / "agc.db"))
     run_id = store.create_run(
@@ -154,14 +149,14 @@ def _demo(out: Out, root: Path, work: Path) -> int:
     )
     store.close()
     out(f"Demo folder: {work} (lease {LEASE_SECONDS} s)")
-    first = _spawn(root, work, "W1", ["--die-after", "lot-1"])
+    first = _spawn(work, "W1", ["--die-after", "lot-1"])
     second: subprocess.Popen[bytes] | None = None
     try:
         if not _kill_after_booking(first, work / "booked.marker"):
             out("error: W1 did not reach the booking of lot-1")
             return 1
         out("W1 booked lot-1 at the broker and was killed before the receipt.")
-        second = _spawn(root, work, "W2", [])
+        second = _spawn(work, "W2", [])
         code = second.wait(timeout=WORKER_WAIT_SECONDS)
     except subprocess.TimeoutExpired:
         out("error: W2 did not finish in time")

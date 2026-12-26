@@ -1,7 +1,6 @@
 # Demo: trade booking with a worker kill
 
-Run it from a source checkout: `agencovery demo` or `python -m agencovery.cli demo`.
-The demo needs the folders `examples` and `bench` of the checkout. A wheel has no demo.
+Install the package and run `agencovery demo`. The demo is in the wheel. It needs no source checkout and no extra.
 
 ## What the demo does
 
@@ -16,7 +15,7 @@ The demo needs the folders `examples` and `bench` of the checkout. A wheel has n
 
 ## Limits
 
-1. The scripted model and the fake broker come from `bench/`. The demo makes no model call. USD 0.
+1. The scripted model and the fake broker are in `agencovery.demo`. The demo makes no model call. USD 0.
 2. Each worker process blocks network connections in Python (`forbid_network`). The demo makes no network call after install.
 3. A kill leaves the SQLite file in WAL mode. W2 opens it with no repair step.
 4. Demo time on Windows 11 with Python 3.13: about 3.5 s. Linux is a CI check.

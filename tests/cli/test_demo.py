@@ -1,11 +1,15 @@
 import os
+import shutil
 import socket
+import subprocess
+import sys
 import time
 from pathlib import Path
 
 import pytest
 from examples.trade_booking.worker import forbid_network
 
+import agencovery
 from agencovery.cli import main
 from agencovery.cli.demo import provider_key_names
 
@@ -32,6 +36,25 @@ def test_demo_finishes_in_60_seconds_without_model_call(tmp_path: Path) -> None:
     assert seconds <= 60
     assert "Broker ledger: 2 bookings" in lines
     assert any(line.startswith("Result: 2 bookings, not 3.") for line in lines)
+
+
+def test_demo_runs_from_an_installed_package(tmp_path: Path) -> None:
+    # Sample: Copy the package only. Run "agencovery demo" outside the checkout. Get 2 bookings.
+    site = tmp_path / "site"
+    package = Path(agencovery.__file__).parent
+    shutil.copytree(package, site / "agencovery", ignore=shutil.ignore_patterns("__pycache__"))
+    env = {**os.environ, "PYTHONPATH": str(site)}
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "agencovery.cli", "demo", "--dir", str(tmp_path / "work")],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=90,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "Broker ledger: 2 bookings" in done.stdout
 
 
 def test_demo_timeline_shows_restore_and_one_retry_of_lot_1(tmp_path: Path) -> None:
