@@ -67,6 +67,17 @@ def test_tool_hides_effect_key_and_books_the_same_call_once() -> None:
     assert len(rows) == 1
 
 
+def test_tool_accepts_a_decimal_argument() -> None:
+    # Sample: Refund 54.04. The tool gets 54.04 and returns it.
+    session = one_session()
+
+    def refund(amount: float) -> dict[str, Any]:
+        return {"amount": amount}
+
+    tool = effect_tool(session, EffectClass.EXTERNAL_IDEMPOTENT, refund, counter=StepCounter())
+    assert tool(54.04) == {"amount": 54.04}
+
+
 def test_two_equal_calls_in_one_segment_get_two_steps() -> None:
     # Sample: Call book("lot-1") twice with no reset. The broker gets 2 rows with 2 keys.
     session = one_session()

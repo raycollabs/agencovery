@@ -1,5 +1,7 @@
 import asyncio
 import contextvars
+import threading
+import time
 from typing import Any
 
 import pytest
@@ -177,3 +179,44 @@ class TestAsyncEffect:
             return await who()
 
         assert asyncio.run(run()) == {"trader": "U-ANA"}
+
+    def test_same_step_at_the_same_time_sends_once(self) -> None:
+        # Sample: Gather two payments with step "pay". The bank gets 1 call. One is refused.
+        session = one_session()
+        sent: list[int] = []
+
+        @async_effect(session, EffectClass.EXTERNAL_UNSAFE, step="pay")
+        async def pay() -> dict[str, Any]:
+            sent.append(1)
+            await asyncio.sleep(0.2)
+            return {"paid": 54.04}
+
+        async def run() -> list[Any]:
+            return await asyncio.gather(pay(), pay(), return_exceptions=True)
+
+        found = asyncio.run(run())
+        refused = [r for r in found if isinstance(r, AgencoveryError)]
+        assert [r.code for r in refused] == [ErrorCode.OPERATION_CONFLICT]
+        assert sent == [1]
+
+    def test_closed_loop_ends_the_thread(self) -> None:
+        # Sample: Close the loop during a payment. The thread ends. The intent stays open.
+        session = one_session()
+
+        @async_effect(session, EffectClass.EXTERNAL_UNSAFE, step="pay")
+        async def pay() -> dict[str, Any]:
+            loop.stop()
+            await asyncio.sleep(60)
+            return {}
+
+        loop = asyncio.new_event_loop()
+        job = loop.create_task(pay())
+        loop.run_forever()
+        loop.close()
+        deadline = time.monotonic() + 10
+        name = f"effect-{session.run_id}"
+        while any(t.name == name for t in threading.enumerate()):
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        assert not job.done()
+        assert [e.state for e in effects_of(session)] == [EffectState.INTENT]

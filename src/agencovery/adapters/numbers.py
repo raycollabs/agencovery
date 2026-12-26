@@ -26,7 +26,11 @@ def decode_floats(value: Any) -> Any:
     # Sample: Decode {"price": {"$float": "23.45"}}. Get {"price": 23.45}.
     if isinstance(value, dict):
         if set(value) == {FLOAT_KEY} and isinstance(value[FLOAT_KEY], str):
-            return float(value[FLOAT_KEY])
+            # Sample: The redactor changed the text to "[REDACTED].5". Get that text.
+            try:
+                return float(value[FLOAT_KEY])
+            except ValueError:
+                return value[FLOAT_KEY]
         return {key: decode_floats(item) for key, item in value.items()}
     if isinstance(value, list):
         return [decode_floats(item) for item in value]

@@ -5,6 +5,7 @@ import pytest
 from agencovery.adapters import Session, open_session
 from agencovery.adapters.numbers import decode_floats, encode_floats
 from agencovery.model import AgencoveryError, EffectClass, ErrorCode, RunState, digest_of
+from agencovery.redact.rules import RuleRedactor
 from agencovery.store.memory import MemoryStore
 
 
@@ -73,3 +74,10 @@ class TestNumbers:
         session_of(store, "W1").checkpoint({"total": 99.9})
         now[0] += timedelta(seconds=31)
         assert session_of(store, "W2").restored_state() == {"total": 99.9}
+
+    def test_redacted_digits_come_back_as_text(self) -> None:
+        # Sample: The known value is 778899. A tool returns 778899.5. Get "[REDACTED].5" two times.
+        session = session_of(store_with_run(), "W1")
+        session.redactor = RuleRedactor(known=frozenset({"778899"}))
+        read = session.effect(EffectClass.PURE_READ, step="balance")(lambda: {"v": 778899.5})
+        assert read() == read() == {"v": "[REDACTED].5"}

@@ -1,10 +1,11 @@
 import asyncio
+import contextlib
 import contextvars
 import functools
 import inspect
 import threading
 from collections.abc import Awaitable, Callable
-from concurrent.futures import Future
+from concurrent.futures import Future, wait
 from typing import Any
 
 from agencovery.adapters.generic import STEP_ARGUMENT, Session
@@ -24,6 +25,11 @@ class _Call:
         # Sample: The engine thread asks for a booking. The event loop runs it. Get its result.
         out: Future[Any] = Future()
         self.loop.call_soon_threadsafe(self._launch, out, fn, args, kwargs)
+        # Sample: The loop closes and the booking never ends. Stop after 1 s. The intent stays open.
+        while not out.done():
+            wait([out], timeout=1)
+            if not out.done() and self.loop.is_closed():
+                raise AgencoveryError(ErrorCode.DISPATCH_CANCELLED, "event loop closed")
         return out.result()
 
     def _launch(self, out: Future[Any], fn: Callable[..., Any], args: Any, kwargs: Any) -> None:
@@ -104,7 +110,8 @@ def async_effect(
                     result = guarded(*args, **kwargs)
                 except BaseException as error:
                     failure = error
-                loop.call_soon_threadsafe(finish, result, failure)
+                with contextlib.suppress(RuntimeError):
+                    loop.call_soon_threadsafe(finish, result, failure)
 
             context = contextvars.copy_context()
             name = f"effect-{session.run_id}"
@@ -117,6 +124,10 @@ def async_effect(
                 except asyncio.CancelledError as error:
                     interrupted = error
                     state.cancel()
+                except GeneratorExit:
+                    with contextlib.suppress(RuntimeError):
+                        state.cancel()
+                    raise
                 except BaseException:
                     break
             if interrupted is not None:

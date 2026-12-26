@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 from agencovery.adapters.generic import STEP_ARGUMENT, Session
+from agencovery.adapters.numbers import encode_floats
 from agencovery.model import AgencoveryError, EffectClass, ErrorCode, digest_of
 
 State = dict[str, Any]
@@ -46,7 +47,8 @@ def effect_tool(
     @functools.wraps(fn)
     def tool(*args: Any, **kwargs: Any) -> dict[str, Any]:
         # Sample: book("lot-1", 100) gives the step "book:" plus 16 hex characters plus ":0".
-        key = f"{fn.__name__}:{digest_of({'args': list(args), 'kwargs': dict(kwargs)})[:16]}"
+        plain = {"args": list(args), "kwargs": dict(kwargs)}
+        key = f"{fn.__name__}:{digest_of(encode_floats(plain))[:16]}"
         step = f"{key}:{counter.next(key)}"
         return wrapped(*args, **kwargs, **{STEP_ARGUMENT: step})
 
