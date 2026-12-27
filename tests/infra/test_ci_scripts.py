@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from infra.kill_watch import seeds_for
+from infra.release_check import demo_is_good
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -40,3 +43,14 @@ class TestCiScripts:
         from infra.validate_workflows import main
 
         assert main([]) == 0
+
+    def test_kill_watch_uses_new_seeds_for_each_run(self) -> None:
+        # Sample: Run 1 uses 10000 to 10399. Run 2 starts at 10400. No seed is used two times.
+        one, two = seeds_for(1), seeds_for(2)
+        assert (one.start, one.stop, two.start) == (10_000, 10_400, 10_400)
+
+    def test_release_check_refuses_a_bad_demo(self) -> None:
+        # Sample: 2 bookings pass. 3 bookings fail. Exit 1 fails.
+        assert demo_is_good(0, "Broker ledger: 2 bookings")
+        assert not demo_is_good(0, "Broker ledger: 3 bookings")
+        assert not demo_is_good(1, "Broker ledger: 2 bookings")
