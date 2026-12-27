@@ -34,6 +34,7 @@ def trajectory_spans(
             "gen_ai.operation.name": OPERATION.get(safety, "execute_tool"),
             "agencovery.run_id": intent.run_id,
             "agencovery.effect_key": intent.effect_key,
+            "agencovery.attempt": intent.attempt,
             "agencovery.safety_class": safety,
             "agencovery.request_digest": intent.body["request_digest"],
         }

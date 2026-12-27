@@ -25,6 +25,7 @@ postgres = ["psycopg[binary]>=3.2"]
 langgraph = ["langgraph>=1.0"]
 deepagents = ["deepagents>=0.7", "langchain-core>=1.0"]
 mcp = ["mcp>=1.2"]
+otel = ["opentelemetry-sdk>=1.27"]
 s3 = ["boto3>=1.34"]
 dev = [
     "pytest>=8",
@@ -64,7 +65,7 @@ files = ["src", ".github/scripts", "bench", "tools"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["langchain_core", "langchain_core.*", "langgraph", "langgraph.*", "psycopg", "psycopg.*"]
+module = ["langchain_core", "langchain_core.*", "langgraph", "langgraph.*", "opentelemetry", "opentelemetry.*", "psycopg", "psycopg.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
