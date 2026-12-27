@@ -16,6 +16,10 @@ The six ports.
 
 `BlobStore`, `Pricer`, `Reconciler`, `Redactor`, `RunStore`, `Snapshotter`
 
+## `agencovery.export`
+
+`send_spans`, `trajectory_spans`
+
 ## `agencovery.adapters`
 
 Generic adapter.

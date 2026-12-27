@@ -2,6 +2,17 @@
 
 All dates are in 2026. The project is pre-alpha. The API can change in any release.
 
+## Unreleased
+
+### Added
+
+- `agencovery.export.send_spans` sends a run to an OpenTelemetry exporter. It needs the new extra `otel`.
+- `async_effect_node` and `arun_graph` in `agencovery.adapters.langgraph` run async graphs.
+- `trajectory_spans` gives the attribute `agencovery.attempt`.
+- Tests open logs that 0.3.0, 0.4.0 and 0.5.0 wrote.
+- Scheduled jobs: `kill-watch` kills 400 new seeds each night on two stores and two systems. `release-check` installs the PyPI release each week and runs the demo.
+- CI runs the adapter tests with the extras installed.
+
 ## 0.5.0 (2026-12-26)
 
 ### Added
