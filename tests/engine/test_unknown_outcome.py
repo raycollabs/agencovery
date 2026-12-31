@@ -7,8 +7,10 @@ from test_effects import runner_for
 
 from agencovery.engine.effects import EffectResult, EffectRunner
 from agencovery.engine.recovery import recover
+from agencovery.engine.unknown import resolve_review
 from agencovery.model import (
     AgencoveryError,
+    Decision,
     DefiniteFailure,
     EffectClass,
     EffectState,
@@ -114,6 +116,43 @@ class TestUnknownOutcome:
         assert (first[0].outcome, first[0].attempt) == (Outcome.ERROR, 1)
         assert unsafe(runner, ledger).attempt == 2
         assert len(ledger) == 1
+
+    def test_operator_answer_reaches_an_external_operation(self) -> None:
+        # Sample: R31 is unknown. O-7 says HAPPENED with booking B-77. W3 gets B-77. 1 send.
+        env, sends = self.new_env(), list[str]()
+
+        class Lost:
+            supports_fencing = False
+
+            def send(self, ctx: Any, request: Any, cancel: Any) -> dict[str, Any]:
+                sends.append(ctx.effect_key)
+                raise TimeoutError("receipt lost")
+
+        def reserve(runner: EffectRunner) -> Any:
+            return runner.run_external(
+                operation_id="R31",
+                resource="lot-2",
+                operation="reserve",
+                request=REQUEST,
+                gateway=Lost(),
+            )
+
+        env.claim("W1")
+        with pytest.raises(TimeoutError):
+            reserve(runner_for(env))
+        assert recover_w2(env).run.state == RunState.NEEDS_REVIEW
+        resolve_review(
+            env.store,
+            tenant=TENANT,
+            run_id=env.run_id,
+            effect_key=sends[0],
+            decision=Decision.HAPPENED,
+            actor="O-7",
+            result={"booking": "B-77"},
+        )
+        found = recover_w2(env)
+        assert found.running
+        assert reserve(found.runner).result == {"booking": "B-77"} and len(sends) == 1
 
     def test_result_serialization_failure_after_dispatch_stays_open(self) -> None:
         # Sample: The target books and returns 1.5. The runner cannot store it. No second call.
