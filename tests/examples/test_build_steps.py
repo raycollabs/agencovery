@@ -22,7 +22,7 @@ def start(root: Path, worker: str, stop_at: str = "") -> subprocess.Popen[bytes]
     command = [sys.executable, "-m", "examples.build_steps.worker", "--root", str(root)]
     command += ["--worker", worker, "--stop-at", stop_at]
     with (root / f"{worker}.log").open("ab") as log:
-        return subprocess.Popen(command, cwd=REPO, env=env, stdout=log, stderr=log)
+        return subprocess.Popen(command, cwd=REPO, env=env, stdout=log, stderr=log)  # noqa: S603
 
 
 def kill_and_continue(root: Path, stop_at: str) -> dict[str, object]:
