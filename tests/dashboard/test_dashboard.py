@@ -165,7 +165,9 @@ class TestRecoverAll:
         assert peak <= 2
 
 
-def review_server(tmp_path: Path) -> tuple[DashboardServer, str]:
+def review_server(
+    tmp_path: Path, request: dict[str, object] | None = None
+) -> tuple[DashboardServer, str]:
     # Sample: Run R-1 holds an unsafe effect with an unknown outcome. The dashboard serves it.
     from agencovery.model import EffectClass, RecoveryPolicy, digest_of, effect_key_for
 
@@ -183,6 +185,9 @@ def review_server(tmp_path: Path) -> tuple[DashboardServer, str]:
     )
     claim = store.claim(tenant="T-JOBS", worker="W1", code_revisions=["rev-a1"], lease_seconds=60)
     key = effect_key_for(run_id, 0, "email-1")
+    payload = None
+    if request is not None:
+        payload = store.put_payload(tenant="T-JOBS", data=json.dumps(request).encode())
     store.write_intent(
         run_id,
         claim.run.generation,
@@ -191,7 +196,7 @@ def review_server(tmp_path: Path) -> tuple[DashboardServer, str]:
         attempt=1,
         safety_class=EffectClass.EXTERNAL_UNSAFE,
         request_digest=digest_of({"mail": 1}),
-        request_payload_digest=None,
+        request_payload_digest=payload,
         reserve_micro_usd=0,
     )
     store.mark_review(
@@ -232,6 +237,29 @@ class TestResolve:
             assert send("STOP")[0] == 200
             store = SqliteStore(str(tmp_path / "agc.db"))
             assert store.get_run(run_id, tenant="T-JOBS").state.value == "FAILED"
+            store.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_happened_without_rows_is_refused_for_a_group(self, tmp_path: Path) -> None:
+        # Sample: A group of 1 row waits. HAPPENED with only a digest gives 409. The run waits.
+        group = {"operation": "send_group", "request": {"rows": [{"key": "T-1"}]}}
+        server, run_id = review_server(tmp_path, group)
+        try:
+            request = urllib.request.Request(  # noqa: S310
+                url(server, "/api/resolve"),
+                data=json.dumps(
+                    {"run_id": run_id, "decision": "HAPPENED", "result_digest": "a" * 64}
+                ).encode(),
+                method="POST",
+                headers={"X-Agencovery": "1"},
+            )
+            with pytest.raises(urllib.error.HTTPError) as caught:
+                urllib.request.urlopen(request, timeout=10)  # noqa: S310
+            assert caught.value.code == 409
+            store = SqliteStore(str(tmp_path / "agc.db"))
+            assert store.get_run(run_id, tenant="T-JOBS").state.value == "NEEDS_REVIEW"
             store.close()
         finally:
             server.shutdown()

@@ -12,6 +12,13 @@ All dates are in 2026. The project is pre-alpha. The API can change in any relea
 - Tests open logs that 0.3.0, 0.4.0 and 0.5.0 wrote.
 - Scheduled jobs: `kill-watch` kills 400 new seeds each night on two stores and two systems. `release-check` installs the PyPI release each week and runs the demo.
 - CI runs the adapter tests with the extras installed.
+- `agencovery.engine.group.send_group` sends a group of rows as one effect with a result for each row. See `docs/modules/group.md`.
+- `examples/build_steps` continues a build with 6 steps after a kill at each step.
+
+### Fixed
+
+- `run_external` returns the result that an operator gives with HAPPENED. Before this change, the operation stayed unknown.
+- An answer for a group needs a result for each row. `resolve_review`, a probe and the dashboard cannot save an incomplete answer.
 
 ## 0.5.0 (2026-12-26)
 

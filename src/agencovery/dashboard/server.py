@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 from agencovery.cli.commands import worker_command
 from agencovery.dashboard.page import PAGE
 from agencovery.engine.status import RunStatus, check_recoverable, describe_run
+from agencovery.engine.unknown import check_answer
 from agencovery.model import AgencoveryError, Decision, ErrorCode
 from agencovery.ports import RunStore
 
@@ -232,6 +233,11 @@ class _Handler(BaseHTTPRequestHandler):
             raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "decision")
         digest = body.get("result_digest") or None
         key = self._review_key(store, run_id)
+        if decision == Decision.HAPPENED:
+            # Sample: Run J-3 waits for a group of 500 rows. HAPPENED with only a digest gives 409.
+            check_answer(
+                store, tenant=self.server.tenant, run_id=run_id, effect_key=key, result=None
+            )
         store.resolve_review(
             run_id,
             tenant=self.server.tenant,

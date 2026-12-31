@@ -311,10 +311,16 @@ class EffectRunner:
                 if rec.outcome == Outcome.OK or rec.decision == Decision.HAPPENED:
                     events = lease.call(store.read_events, lease.run_id, tenant=lease.tenant)
                     for event in reversed(events):
-                        if (event.effect_key, event.attempt) == (
-                            key,
-                            rec.attempt,
-                        ) and event.kind in (EventKind.EFFECT_RECEIPT, EventKind.EFFECT_RESOLVED):
+                        # Sample: O-7 says HAPPENED for R31 with a result. W3 gets that result.
+                        answered = (
+                            event.kind == EventKind.REVIEW_RESOLVED
+                            and event.effect_key == key
+                            and event.body.get("decision") == Decision.HAPPENED
+                        )
+                        if answered or (
+                            (event.effect_key, event.attempt) == (key, rec.attempt)
+                            and event.kind in (EventKind.EFFECT_RECEIPT, EventKind.EFFECT_RESOLVED)
+                        ):
                             return self._load(
                                 MemoEntry(
                                     key,
