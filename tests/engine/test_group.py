@@ -16,6 +16,7 @@ from agencovery.engine.group import (
     send_group,
 )
 from agencovery.engine.recovery import RecoveryResult, recover
+from agencovery.engine.unknown import resolve_review
 from agencovery.model import (
     AgencoveryError,
     Decision,
@@ -24,6 +25,7 @@ from agencovery.model import (
     ProbeResult,
     ProbeStatus,
     RunState,
+    digest_of,
 )
 
 GROUP = "BATCH-9:1-500"
@@ -224,18 +226,18 @@ class TestGroup:
         Checkpointer(worker.runner).take({"done": 1})
         assert send(bench.worker(), trades(500), gateway) == first and gateway.sends == 1
 
-    @pytest.mark.parametrize("complete", [True, False])
-    def test_operator_answer_needs_all_rows(self, bench: Bench, complete: bool) -> None:
-        # Sample: O-7 says HAPPENED with 500 row results. CONFIRMED. No new send.
-        # Sample: O-7 says HAPPENED with 499 row results. NEEDS_REVIEW. No new send.
-        from agencovery.engine.unknown import resolve_review
-
+    def waiting(self, bench: Bench) -> tuple[LedgerGateway, str, dict[str, Any]]:
+        # Sample: The receipt of 500 rows is lost. No proof. The run waits. Get the effect key.
         gateway = LedgerGateway(bench.ledger, fail=TimeoutError("receipt lost"))
         send(bench.worker(), trades(500), gateway)
-        bench.worker()
+        assert bench.worker().run.state == RunState.NEEDS_REVIEW
         key = bench.env.store.read_effects(bench.env.run_id, tenant=TENANT)[0].effect_key
         body = bench.ledger.find(key)
         assert body is not None
+        return gateway, key, body
+
+    def answer(self, bench: Bench, key: str, result: dict[str, Any] | None) -> None:
+        # Sample: Operator O-7 says HAPPENED and gives the row results.
         resolve_review(
             bench.env.store,
             tenant=TENANT,
@@ -243,12 +245,83 @@ class TestGroup:
             effect_key=key,
             decision=Decision.HAPPENED,
             actor="O-7",
-            result=body if complete else without_row(7)(body),
+            result=result,
         )
+
+    def test_operator_answer_needs_all_rows(self, bench: Bench) -> None:
+        # Sample: O-7 gives 499 rows. BAD_ARGUMENT. The run waits. O-7 gives 500 rows. CONFIRMED.
+        gateway, key, body = self.waiting(bench)
+        for wrong in (without_row(7)(body), {"booking": "B-77"}, None):
+            with pytest.raises(AgencoveryError) as caught:
+                self.answer(bench, key, wrong)
+            assert caught.value.code == ErrorCode.BAD_ARGUMENT
+            assert bench.env.state() == "NEEDS_REVIEW"
+        self.answer(bench, key, body)
         receipt = send(bench.worker(), trades(500), gateway)
-        assert receipt.counts() == ({"BOOKED": 500} if complete else {})
-        assert receipt.state == (GroupState.CONFIRMED if complete else GroupState.NEEDS_REVIEW)
+        assert receipt.state == GroupState.CONFIRMED and receipt.counts() == {"BOOKED": 500}
         assert gateway.sends == 1
+
+    def test_operator_can_deny_the_group(self, bench: Bench) -> None:
+        # Sample: O-7 says that the target denied the group. The receipt is DENIED. 1 send.
+        gateway, key, _ = self.waiting(bench)
+        self.answer(bench, key, {"group": "DENIED", "reason": "account 22214 is closed"})
+        receipt = send(bench.worker(), trades(500), gateway)
+        assert receipt.state == GroupState.DENIED and gateway.sends == 1
+
+    def test_plain_probe_needs_all_rows(self, bench: Bench) -> None:
+        # Sample: A probe with no wrapper proves 499 rows. The run waits. O-7 gives 500 rows.
+        gateway = LedgerGateway(bench.ledger, fail=TimeoutError("receipt lost"))
+        send(bench.worker(), trades(500), gateway)
+        found = bench.worker(LedgerProbe(bench.ledger, without_row(3)))
+        assert found.run.state == RunState.NEEDS_REVIEW
+        effect = bench.env.store.read_effects(bench.env.run_id, tenant=TENANT)[0]
+        self.answer(bench, effect.effect_key, bench.ledger.find(effect.effect_key))
+        assert send(bench.worker(), trades(500), gateway).counts() == {"BOOKED": 500}
+
+    def test_open_group_cannot_end_as_succeeded(self, bench: Bench) -> None:
+        # Sample: The receipt is lost. End the run as SUCCEEDED. Raise OPEN_INTENT.
+        worker = bench.worker()
+        send(worker, trades(5), LedgerGateway(bench.ledger, fail=TimeoutError("receipt lost")))
+        with pytest.raises(AgencoveryError) as caught:
+            worker.lease.store.end(
+                worker.lease.run_id,
+                worker.lease.generation,
+                tenant=TENANT,
+                state=RunState.SUCCEEDED,
+                code=None,
+            )
+        assert caught.value.code == ErrorCode.OPEN_INTENT
+
+    def test_incomplete_saved_answer_stops_the_run(self, bench: Bench) -> None:
+        # Sample: Another tool saves only a digest as the answer. The run waits. It cannot end.
+        gateway, key, _ = self.waiting(bench)
+        bench.env.store.resolve_review(
+            bench.env.run_id,
+            tenant=TENANT,
+            effect_key=key,
+            decision=Decision.HAPPENED,
+            actor="O-7",
+            evidence_digest=None,
+            result_digest=digest_of("no rows"),
+        )
+        assert send(bench.worker(), trades(500), gateway).state == GroupState.NEEDS_REVIEW
+        assert bench.env.state() == "NEEDS_REVIEW" and gateway.sends == 1
+
+    @pytest.mark.parametrize("bad", ["a\x00b", "bad \ud800 text"], ids=["nul", "surrogate"])
+    def test_bad_character_in_a_reason_does_not_block_the_group(
+        self, bench: Bench, bad: str
+    ) -> None:
+        # Sample: The reason of row 3 has a NUL character. 500 rows are CONFIRMED. NUL is replaced.
+        def change(body: dict[str, Any]) -> dict[str, Any]:
+            rows = [dict(row) for row in body["rows"]]
+            rows[2]["reason"] = bad
+            rows[3]["state"] = "BOOKED\x00"
+            return {"rows": rows}
+
+        receipt = send(bench.worker(), trades(500), LedgerGateway(bench.ledger, change=change))
+        assert receipt.state == GroupState.CONFIRMED and len(receipt.rows) == 500
+        assert receipt.rows[2].reason == bad.replace("\x00", "\ufffd").replace("\ud800", "\ufffd")
+        assert receipt.rows[3].state == "BOOKED\ufffd"
 
     def test_proof_of_denial_gives_denied(self, bench: Bench) -> None:
         # Sample: The denial is lost. The target proves it. W2 gets DENIED. 1 send.

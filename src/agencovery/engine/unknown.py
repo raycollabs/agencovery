@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from agencovery.engine.fold import FoldedEffect, FoldView
+from agencovery.engine.group_rows import checked_answer
 from agencovery.engine.lease import LeaseKeeper
 from agencovery.engine.payload_policy import PayloadPolicy
 from agencovery.model import (
@@ -103,14 +104,18 @@ def _unsafe(
     # Sample: Open email E-9. The probe finds it. Get HAPPENED with the probe result.
     if reconciler is None:
         return None
+    request = _request_of(lease, effect)
     try:
-        probe = reconciler.probe(effect.key, _request_of(lease, effect))
+        probe = reconciler.probe(effect.key, request)
     except AgencoveryError:
         raise
     except Exception:
         return None
     if probe.status == ProbeStatus.FOUND:
-        raw = dict(probe.result)
+        try:
+            raw = dict(checked_answer(request, probe.result))
+        except AgencoveryError:
+            return None
         if payload_policy is not None:
             try:
                 raw = dict(payload_policy.minimize_result(raw).redacted_body)
@@ -193,6 +198,29 @@ def _review_seq(store: RunStore, run_id: str, tenant: str, effect_key: str) -> i
     return max(marks)
 
 
+def check_answer(
+    store: RunStore, *, tenant: str, run_id: str, effect_key: str, result: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    # Sample: O-7 answers for a group of 500 rows with 499 results. Raise BAD_ARGUMENT.
+    digests = [
+        e.body.get("request_payload_digest")
+        for e in store.read_events(run_id, tenant=tenant)
+        if e.kind == EventKind.EFFECT_INTENT and e.effect_key == effect_key
+    ]
+    if not digests or digests[-1] is None:
+        return result
+    try:
+        request = json.loads(store.get_payload(digests[-1], tenant=tenant))
+    except AgencoveryError as error:
+        if error.code not in (ErrorCode.NOT_FOUND, ErrorCode.PAYLOAD_PURGED):
+            raise
+        return result
+    if not isinstance(request, dict):
+        return result
+    checked: dict[str, Any] | None = checked_answer(request, result)
+    return checked
+
+
 def resolve_review(
     store: RunStore,
     *,
@@ -216,6 +244,10 @@ def resolve_review(
         raise AgencoveryError(ErrorCode.PERMISSION_DENIED, "actor")
     if review_seq is None:
         review_seq = _review_seq(store, run_id, tenant, effect_key)
+    if decision == Decision.HAPPENED:
+        result = check_answer(
+            store, tenant=tenant, run_id=run_id, effect_key=effect_key, result=result
+        )
     digest = payload = None
     if result is not None:
         clean = dict((payload_policy or PayloadPolicy()).minimize_result(result).redacted_body)

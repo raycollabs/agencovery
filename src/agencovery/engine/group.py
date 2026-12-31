@@ -3,11 +3,19 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import Any
 
 from agencovery.engine.dispatch import DispatchOutcomeUnknown
 from agencovery.engine.effects import EffectRunner
+from agencovery.engine.group_rows import (
+    OPERATION,
+    GroupDenied,
+    GroupState,
+    checked_answer,
+    confirmed,
+    denied,
+    keys_of,
+)
 from agencovery.model import (
     AgencoveryError,
     DefiniteFailure,
@@ -15,26 +23,22 @@ from agencovery.model import (
     ErrorCode,
     ProbeResult,
     ProbeStatus,
+    RunState,
 )
 from agencovery.ports import Reconciler
 from agencovery.ports.dispatch import CancellationSignal, DispatchGateway
 
-OPERATION = "send_group"
 MAX_ROWS = 1000
-MAX_KEY = 128
-MAX_STATE = 32
-MAX_REASON = 200
 
-
-class GroupState(StrEnum):
-    CONFIRMED = "CONFIRMED"
-    NEEDS_REVIEW = "NEEDS_REVIEW"
-    DENIED = "DENIED"
-
-
-class GroupDenied(DefiniteFailure):
-    # Sample: The target refuses all 500 rows. Raise this. The receipt is DENIED. Do not retry.
-    pass
+__all__ = [
+    "MAX_ROWS",
+    "GroupDenied",
+    "GroupReceipt",
+    "GroupReconciler",
+    "GroupState",
+    "RowResult",
+    "send_group",
+]
 
 
 @dataclass(frozen=True)
@@ -59,39 +63,6 @@ class GroupReceipt:
         return dict(Counter(row.state for row in self.rows))
 
 
-def _keys(rows: Any) -> list[str] | None:
-    # Sample: Rows T-1 and T-2 give ["T-1", "T-2"]. A row with no key gives None.
-    if not isinstance(rows, list):
-        return None
-    keys = [row.get("key") if isinstance(row, Mapping) else None for row in rows]
-    found = [key for key in keys if isinstance(key, str) and 0 < len(key) <= MAX_KEY]
-    return found if len(found) == len(keys) else None
-
-
-def _confirmed(body: Any, wanted: Sequence[str]) -> dict[str, Any] | None:
-    # Sample: 500 keys and 500 results in another order. Get the results in the order of the keys.
-    # Sample: 500 keys and 499 results. Get None.
-    rows = body.get("rows") if isinstance(body, Mapping) else None
-    keys = _keys(list(rows)) if isinstance(rows, list | tuple) else None
-    if rows is None or keys is None or len(keys) != len(wanted) or set(keys) != set(wanted):
-        return None
-    if any(not isinstance(r.get("state"), str) or not r["state"].strip() for r in rows):
-        return None
-    by_key = {
-        row["key"]: {
-            "key": row["key"],
-            "state": row["state"][:MAX_STATE],
-            "reason": str(row.get("reason") or "")[:MAX_REASON],
-        }
-        for row in rows
-    }
-    return {"group": GroupState.CONFIRMED.value, "rows": [by_key[key] for key in wanted]}
-
-
-def _denied(error: GroupDenied) -> dict[str, Any]:
-    return {"group": GroupState.DENIED.value, "reason": str(error)[:MAX_REASON]}
-
-
 class _GroupGateway:
     def __init__(self, inner: DispatchGateway, wanted: Sequence[str]) -> None:
         self._inner = inner
@@ -108,12 +79,12 @@ class _GroupGateway:
         try:
             body = self._inner.send(ctx, request, cancel)
         except GroupDenied as error:
-            return _denied(error)
+            return denied(error)
         except (AgencoveryError, DefiniteFailure):
             raise
         except Exception as error:
             raise DispatchOutcomeUnknown(type(error).__name__) from error
-        found = _confirmed(body, self._wanted)
+        found = confirmed(body, self._wanted)
         if found is None:
             raise DispatchOutcomeUnknown("incomplete group reply")
         return found
@@ -128,22 +99,21 @@ class GroupReconciler:
         try:
             answer = self._inner.probe(effect_key, request)
         except GroupDenied as error:
-            return ProbeResult(ProbeStatus.FOUND, _denied(error))
-        if request.get("operation") != OPERATION or answer.status != ProbeStatus.FOUND:
+            return ProbeResult(ProbeStatus.FOUND, denied(error))
+        if answer.status != ProbeStatus.FOUND:
             return answer
-        sent = request.get("request")
-        wanted = _keys(sent.get("rows")) if isinstance(sent, dict) else None
-        found = _confirmed(answer.result, wanted) if wanted else None
-        if found is None:
+        try:
+            found = checked_answer(request, answer.result)
+        except AgencoveryError:
             return ProbeResult(ProbeStatus.UNKNOWN)
-        return ProbeResult(ProbeStatus.FOUND, found)
+        return answer if found is answer.result else ProbeResult(ProbeStatus.FOUND, found)
 
 
 def _check_rows(runner: EffectRunner, rows: list[dict[str, Any]]) -> list[str]:
     # Sample: T-0000001 is in the group two times. Raise BAD_ARGUMENT before the send.
     if not 0 < len(rows) <= MAX_ROWS:
         raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "group size")
-    keys = _keys(rows)
+    keys = keys_of(rows)
     if keys is None:
         raise AgencoveryError(ErrorCode.BAD_ARGUMENT, "row key")
     if len(set(keys)) != len(keys):
@@ -191,8 +161,21 @@ def send_group(
             reason=str(body.get("reason", "")),
             receipt_digest=recorded.result_digest,
         )
-    found = _confirmed(body, keys)
+    found = confirmed(body, keys)
     if found is None:
+        # Sample: Another tool saved an answer with no rows. The run goes to NEEDS_REVIEW.
+        lease = runner.lease
+        if lease.call(lease.store.get_run, lease.run_id, tenant=lease.tenant).state == (
+            RunState.RUNNING
+        ):
+            lease.call(
+                lease.store.mark_review,
+                lease.run_id,
+                lease.generation,
+                tenant=lease.tenant,
+                effect_key=recorded.effect_key,
+                code=ErrorCode.EFFECT_OUTCOME_UNKNOWN,
+            )
         return GroupReceipt(
             effect_key, target, GroupState.NEEDS_REVIEW, reason="the row results are not complete"
         )
